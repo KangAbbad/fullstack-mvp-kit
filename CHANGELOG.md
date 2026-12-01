@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6-beta.1](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.1.5-beta.1...v0.1.6-beta.1) (2026-12-01)
+
+
+### Features
+
+* **rules:** enforce strategy-first approval and GitHub Issue tracking ([#15](https://github.com/KangAbbad/fullstack-mvp-kit/issues/15)) ([4bbb746](https://github.com/KangAbbad/fullstack-mvp-kit/commit/4bbb74650f738bf732e6afda8def4303b87da219)), closes [#14](https://github.com/KangAbbad/fullstack-mvp-kit/issues/14)
+
 ## [0.1.5-beta.1](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.1.4-beta.1...v0.1.5-beta.1) (2026-12-01)
 
 
