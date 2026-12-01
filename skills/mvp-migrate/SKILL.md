@@ -28,11 +28,11 @@ Use this skill when migrating an existing project repository to the `fullstack-m
 Before migrating features against live staging:
 
 1. Check whether project MCP servers (`cloudflare-<slug>`, `supabase-<slug>-stg`, `supabase-<slug>-prod`) are registered in `~/.gemini/config/mcp_config.json` (and documented in `.agents/mcp_config.example.json`). Add them if missing.
-2. Present a concise yet **explicit Human-Only Checklist** for steps the agent cannot perform — every item must include the target file/placeholder, exact official dashboard click path (or CLI command), common gotchas (such as full Session Pooler host region & URL-encoded DB password), official documentation link, and **explicit next action / completion signal** (never leave a manual command hanging without telling the user what to verify or reply next):
+2. Present a concise yet **explicit Human-Only Checklist** for steps the agent cannot perform — every item must include the target file/placeholder (or self-service CLI command), exact official dashboard click path (or CLI command), common gotchas (such as full Session Pooler host region & URL-encoded DB password), official documentation link, and **explicit next action / completion signal** (never leave a manual command hanging without telling the user what to verify or reply next):
    - Click **Authenticate** once in Antigravity (**Customizations → Installed → MCP Servers** in Antigravity App, or **Additional Options (`...`) → MCP Servers** in Antigravity IDE) for any newly added MCP servers.
    - Take a database backup/snapshot of staging and production before applying additive migrations.
-   - Verify Auth settings (`enable_signup`, Site URL, Redirect URLs) and populate local secrets (`apps/web/.env.local` with Supabase Publishable Key `sb_publishable_...`, `apps/api/.dev.vars`, `apps/api/.env.local`) without pasting passwords in chat.
-   - Configure Cloudflare Hyperdrive (`Storage & Databases → Hyperdrive` or `wrangler --profile <profile> hyperdrive create`) and R2 bindings.
+   - Verify Auth settings (`enable_signup`, Site URL, Redirect URLs).
+   - **Recommended fast path:** If `scripts/setup-infra.mjs` is present in the migrated repo, instruct the user to run `<pm> run setup:staging` in their own terminal to populate local env files (`apps/web/.env.local`, `apps/api/.dev.vars`, `apps/api/.env.local`), create/reuse Cloudflare Hyperdrive and patch `apps/api/wrangler.jsonc`, and optionally create R2 buckets without pasting secrets in chat—then verify with `<pm> run setup:check`. Otherwise fall back to the manual dashboard/CLI steps in `docs/ENVIRONMENT_SETUP.md`.
 
 ## Phase 3: Migration Breakdown (`/strategy-handoff-breakdown`)
 
@@ -59,5 +59,5 @@ Break the approved migration plan into atomic, wave-ordered task files with disj
 1. Merge the migration branch → `staging`, open a Pull Request `staging` → `main`, wait for all CI checks to pass, and merge to `main`.
 2. Present the final **Human-Only Production Cutover Checklist**:
    - Apply additive production migrations via `supabase-*-prod` MCP (after verifying staging parity).
-   - Verify GitHub Repository Secrets, production Worker runtime secrets, Hyperdrive binding, R2 bucket, and custom domain/DNS routing.
+   - Run `<pm> run setup:prod` in your own terminal (or configure manually) to push production Worker runtime secrets and GitHub Repository Secrets, and verify Hyperdrive binding, R2 bucket, and custom domain/DNS routing.
    - Run a post-cutover smoke check on production login and critical workflows.

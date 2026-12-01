@@ -29,19 +29,19 @@ Before building or running CRUD features against live staging (see `docs/ENVIRON
 
 1. Verify MCP connectivity (`cloudflare-<slug>`, `supabase-<slug>-stg`).
 2. **Pre-fill non-secret local env files via MCP:** Use `supabase-<slug>-stg` (`get_project_url` + `get_publishable_keys`) to create or update `apps/web/.env.local` with `VITE_SUPABASE_URL` and the new **Publishable Key** (`VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`, never legacy `anon` JWT keys), and scaffold `apps/api/.dev.vars` + `apps/api/.env.local` from `apps/api/.env.example` with `SUPABASE_URL` already filled.
-3. If any step cannot be performed by the agent, stop and present a concise yet **explicit Human-Only Checklist** referencing `docs/ENVIRONMENT_SETUP.md`. **Mandatory format for every checklist item** (including third-party integrations like Fonnte, Stripe, etc.):
-   - State the exact **target file & placeholder/variable** to update.
+3. **Prefer self-service local CLI (`setup:staging`) for Human-Only Gate #1:** If `scripts/setup-infra.mjs` exists in the repo, instruct the user to run `<pm> run setup:staging` directly in their own terminal so DB passwords and tokens stay masked outside agent chat—it automatically URL-encodes the DB password, writes `apps/web/.env.local`, `apps/api/.dev.vars`, and `apps/api/.env.local`, creates/reuses Cloudflare Hyperdrive and patches `apps/api/wrangler.jsonc`, optionally creates R2 buckets, and runs a non-secret readiness check. After the user replies `"done"`, run `<pm> run setup:check` (read-only, never prints secrets) to verify readiness.
+4. For any remaining dashboard-only steps (or repos without `scripts/setup-infra.mjs`), stop and present a concise yet **explicit Human-Only Checklist** referencing `docs/ENVIRONMENT_SETUP.md`. **Mandatory format for every checklist item** (including third-party integrations like Fonnte, Stripe, etc.):
+   - State the exact **target file & placeholder/variable** to update (or the self-service command to run).
    - State the exact **official dashboard click path** (and official CLI command if available) to create or copy the value.
-   - Call out **common gotchas** (e.g., copying the full Session Pooler host region from Supabase **Connect**, URL-encoding special characters in DB passwords via `node -e 'console.log(encodeURIComponent("..."))'`, never pasting secrets in chat).
+   - Call out **common gotchas** (e.g., copying the full Session Pooler host region from Supabase **Connect**, URL-encoding special characters in DB passwords via `setup:staging` or `node -e 'console.log(encodeURIComponent("..."))'`, never pasting secrets in chat).
    - Include the **official documentation link** for each provider/stack item.
-   - **Never leave a manual step hanging (Next Action & Verification):** Always state how the user verifies the manual step succeeded and exactly what to do or reply next (e.g., _"After completing this, reply 'done' so I can run the follow-up setup/verification step: ..."_).
+   - **Never leave a manual step hanging (Next Action & Verification):** Always state how the user verifies the manual step succeeded and exactly what to do or reply next (e.g., _"After completing this, reply 'done' so I can run `<pm> run setup:check` and proceed to..."_).
    - Core items to cover:
      - Supabase Staging/Production projects + MCP OAuth (`Customizations → Installed → MCP Servers → Authenticate`).
      - Supabase Auth settings (`Authentication → Sign In / Providers` & `URL Configuration` for Site URL / Redirect URLs).
-     - Staging **Session Pooler (`:5432`)** URI + URL-encoded password in `apps/api/.dev.vars` and `apps/api/.env.local`.
-     - Cloudflare **Hyperdrive Configuration ID** (`Storage & Databases → Hyperdrive → Create configuration` or `wrangler --profile <profile> hyperdrive create`) in `apps/api/wrangler.jsonc`.
+     - Staging **Session Pooler (`:5432`)** URI + DB password and Cloudflare **Hyperdrive Configuration ID** (automated together via `<pm> run setup:staging`, or manually in `apps/api/.dev.vars`, `apps/api/.env.local`, and `apps/api/wrangler.jsonc`).
      - Any project-specific third-party API tokens (with exact dashboard menu path + official docs URL).
-4. Apply `apps/api/drizzle/0000_baseline.sql` to Staging via `supabase-<slug>-stg` MCP and create Cloudflare R2 private upload buckets via `cloudflare-<slug>` MCP.
+5. Apply `apps/api/drizzle/0000_baseline.sql` to Staging via `supabase-<slug>-stg` MCP and ensure Cloudflare R2 private upload buckets exist (via `cloudflare-<slug>` MCP or `setup:staging`).
 
 ## Phase 3: Task Breakdown (`/strategy-handoff-breakdown`)
 
@@ -64,6 +64,5 @@ Before building or running CRUD features against live staging (see `docs/ENVIRON
 
 1. Merge feature branch → `staging`, open Pull Request `staging` → `main`, wait for all CI checks to pass, and merge to `main`.
 2. Present the final **Human-Only Production Checklist** (full guide in `docs/ENVIRONMENT_SETUP.md`):
-   - Configure GitHub Repository Secrets (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_PUBLISHABLE_KEY`, `PROD_DATABASE_URL`).
-   - Set runtime secrets (`DATABASE_URL`, `SUPABASE_URL`) on the production API Worker via `wrangler secret put` (with `--profile`) and attach custom domains/DNS if not managed via MCP.
-   - Create the initial production `owner` account in Supabase Auth Dashboard and verify production login.
+   - **Recommended fast path:** Run `<pm> run setup:prod` in your own terminal to push production Cloudflare Worker runtime secrets (`SUPABASE_URL`, `DATABASE_URL`) and GitHub Actions Repository Secrets (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_PUBLISHABLE_KEY`, `PROD_DATABASE_URL`) via `stdin` without exposing secrets in chat.
+   - Attach custom domains/DNS if not managed via MCP, create the initial production `owner` account in Supabase Auth Dashboard, and verify production login.
