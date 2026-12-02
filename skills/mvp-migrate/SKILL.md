@@ -32,7 +32,7 @@ Before migrating features against live staging:
    - Click **Authenticate** once in Antigravity (**Customizations → Installed → MCP Servers** in Antigravity App, or **Additional Options (`...`) → MCP Servers** in Antigravity IDE) for any newly added MCP servers.
    - Take a database backup/snapshot of staging and production before applying additive migrations.
    - Verify Auth settings (`enable_signup`, Site URL, Redirect URLs).
-   - **Recommended fast path:** If `scripts/setup-infra.mjs` is present in the migrated repo, instruct the user to run `<pm> run setup:staging` in their own terminal to populate local env files (`apps/web/.env.local`, `apps/api/.dev.vars`, `apps/api/.env.local`), create/reuse Cloudflare Hyperdrive and patch `apps/api/wrangler.jsonc`, and optionally create R2 buckets without pasting secrets in chat—then verify with `<pm> run setup:check`. Otherwise fall back to the manual dashboard/CLI steps in `docs/ENVIRONMENT_SETUP.md`.
+   - **Recommended fast path:** If `scripts/setup-infra.mjs` is present in the migrated repo, instruct the user to run `<pm> run setup:cloudflare` (if Wrangler auth / multi-account profile is not yet configured for the repo) followed by `<pm> run setup:staging` in their own terminal to populate local env files (`apps/web/.env.local`, `apps/api/.dev.vars`, `apps/api/.env.local`), create/reuse Cloudflare Hyperdrive and patch `apps/api/wrangler.jsonc`, and optionally create R2 buckets without pasting secrets in chat—then verify with `<pm> run setup:check`. Otherwise fall back to the manual dashboard/CLI steps in `docs/ENVIRONMENT_SETUP.md`.
 
 ## Phase 3: Migration Breakdown (`/strategy-handoff-breakdown`)
 
