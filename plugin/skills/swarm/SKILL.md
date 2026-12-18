@@ -45,8 +45,8 @@ rather than doing it inline.
 
 - **Do not call `swarm_wait`** and **do not poll `read_board` in a loop**.
 - **Dispatch and park:** After spawning or briefing workers, give the user a
-  brief status update (including each worker's model and effort tier, for
-  example, illustrative only: `parser (Gemini 4 Hydrogen High)`, plus
+  brief status update (including each worker's live model name and effort tier,
+  for example, illustrative only: `parser (<Tier 2 live model, High>)`, plus
   `open_board` when returned on creation) and **end your turn**. Antigravity
   surfaces live swarm progress natively in `swarm_pane`.
 - Ending your turn automatically parks you at zero token cost. The system will
@@ -136,7 +136,7 @@ Never let parallel workers run `git commit`, `git push`, `gh pr`, or `gh issue` 
    from `swarm{action:"models", all:true}` matching its Capability Tier:
 
 ```
-swarm{action:"add", name:"parser", model:"<live-model-id>", // illustrative only: e.g. "gemini-4-hydrogen-high"
+swarm{action:"add", name:"parser", model:"<live-tier2-model-id>",
       brief:"You own src/parser.rs. Make the three failing cases in
              parser_test.rs pass without changing the test. Post
              '@coordinator [done] <diff summary and test output>' when they pass,
@@ -150,7 +150,7 @@ needs to know, and what "done" looks like.
 4. **Add a monitor** only if the `swarm_monitor` skill is in your skill list (Antigravity tracks live worker progress natively in `swarm_pane`, so no narrator worker is needed):
 
 ```
-swarm{action:"add", name:"monitor", model:"<live-tier1-model-id>", // illustrative only: e.g. "gemini-4-hydrogen-low"
+swarm{action:"add", name:"monitor", model:"<live-tier1-model-id>",
       brief:"You are this swarm's stall monitor. Load the swarm_monitor skill
              and follow it. Post only to break a stall."}
 ```
@@ -170,10 +170,11 @@ When woken by a worker's `@coordinator` post (or user message):
 2. Judge what came back: accept it, send fixes back to the author, or hand it
    off to a verifier/next worker by `@name` (referring to earlier posts by `#seq`
    instead of copy-pasting).
-3. Update the user concisely. Always include each reported worker's **model and
-   effort tier** (for example, illustrative only: `parser (Gemini 4 Hydrogen High)` or
-   `reviewer (Gemini 4 Neon Medium)`) alongside its status/progress, and **end
-   your turn** so you stay reactive.
+3. Update the user concisely. Always include each reported worker's **live model
+   and effort tier** (for example, illustrative only:
+   `parser (<Tier 2 live model, High>)` or
+   `reviewer (<approved Tier 3 live model, Medium>)`) alongside its
+   status/progress, and **end your turn** so you stay reactive.
 4. When the whole job is finished, post `[done] <summary>` (with no `@`) on the
    board so the monitor goes quiet, and deliver the final report to the user
    (including the model and effort tier used by each worker).
@@ -182,7 +183,7 @@ When woken by a worker's `@coordinator` post (or user message):
 
 - **Verifiers:** Aim for one verifier (using a live Tier 2 or approved Tier 3
   model ID from `swarm{action:"models", all:true}`, for example, illustrative only:
-  `gemini-4-hydrogen-high` for standard checks or `gemini-4-neon-medium` for
+  `<live-tier2-model-id>` for standard checks or `<approved-tier3-model-id>` for
   architectural/security verification) per 2-4 authors. Verifiers report issues
   directly to the author (`@author ...`); they do not edit the author's files.
 - **Workspaces:** Give concurrent authors `workspace:"share"` (or `"branch"` for
