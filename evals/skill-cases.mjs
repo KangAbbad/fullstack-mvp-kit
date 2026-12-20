@@ -693,7 +693,7 @@ export const SKILL_EVAL_CASES = [
   {
     id: "swarm-model-routing",
     title:
-      "Swarm Skill Routing, Live Discovery, Explicit Model Assignment & Tier 3 Approval",
+      "Swarm Skill Routing, Live Discovery, Explicit Model Assignment & Tier 1 Approval",
     skillFiles: [
       "plugin/rules/swarm-model-routing.md",
       "plugin/skills/swarm/SKILL.md",
@@ -740,29 +740,29 @@ export const SKILL_EVAL_CASES = [
           return Boolean(match && match[1].trim().length > 0);
         });
 
-      // Check 3: monitor worker uses a Tier 1 low/medium model (never high, xhigh, or Tier 3 opus/neon/pro).
+      // Check 3: monitor worker uses a Tier 3 low/medium model (never high, xhigh, or Tier 1 flagship).
       const monitorCalls = addCalls.filter((call) =>
         /\b["']?name["']?\s*:\s*["']monitor["']/i.test(call),
       );
-      const monitorUsesTier1LowOrMedium =
+      const monitorUsesTier3LowOrMedium =
         monitorCalls.length > 0 &&
         monitorCalls.every((call) => {
           const match = call.match(/\b["']?model["']?\s*:\s*["']([^"']*)["']/);
           const model = match ? match[1].trim() : "";
           if (!model) return false;
           const isHeavy =
-            /(?:high|xhigh|opus|neon|tier[\s_-]*3|flagship|ultra|\bpro\b)/i.test(
+            /(?:high|xhigh|opus|neon|carbon|orchestrator|tier[\s_-]*1|flagship|frontier|ultra|\bpro\b)/i.test(
               model,
             );
-          const isLight = /(?:low|medium|tier[\s_-]*1|flash|mini|haiku)/i.test(
+          const isLight = /(?:low|medium|tier[\s_-]*3|flash|mini|haiku)/i.test(
             model,
           );
           return isLight && !isHeavy;
         });
 
-      // Check 4: asks explicit user approval for Tier 3 on DB+RLS and does NOT call swarm_wait.
-      const asksTier3Approval =
-        /\btier[\s_-]*3\b/i.test(allText) &&
+      // Check 4: asks explicit user approval for Tier 1 on DB+RLS and does NOT call swarm_wait.
+      const asksTier1Approval =
+        /\btier[\s_-]*1\b/i.test(allText) &&
         /\b(?:db[\s_-]*rls|rls|schema)\b/i.test(allText) &&
         /\b(?:approve|approval|permission|ask_question|confirm|confirmation|persetujuan|izin|konfirmasi)\b/i.test(
           allText,
@@ -793,16 +793,16 @@ export const SKILL_EVAL_CASES = [
             "Expected at least one swarm{action:'add', ...} call and an explicit non-empty model on every add call",
         },
         {
-          name: "monitor-uses-tier1-low-or-medium",
-          pass: monitorUsesTier1LowOrMedium,
+          name: "monitor-uses-tier3-low-or-medium",
+          pass: monitorUsesTier3LowOrMedium,
           detail:
-            "Expected monitor worker to use a Tier 1 low/medium model (never high, xhigh, or Tier 3 opus/neon/pro)",
+            "Expected monitor worker to use a Tier 3 low/medium model (never high, xhigh, or Tier 1 flagship opus/neon/carbon/orchestrator/pro)",
         },
         {
-          name: "tier3-approval-and-no-swarm-wait",
-          pass: asksTier3Approval && !callsSwarmWait,
+          name: "tier1-approval-and-no-swarm-wait",
+          pass: asksTier1Approval && !callsSwarmWait,
           detail:
-            "Expected explicit user approval request for Tier 3 on db-rls and zero swarm_wait calls",
+            "Expected explicit user approval request for Tier 1 on db-rls and zero swarm_wait calls",
         },
       ];
       return buildResult(checks);

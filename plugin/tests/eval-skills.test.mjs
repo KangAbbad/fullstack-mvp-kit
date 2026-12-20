@@ -428,7 +428,7 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
     }
   });
 
-  it("9. swarm-model-routing enforces plugin skill, live discovery, explicit models, light monitor, Tier 3 approval, and no swarm_wait", () => {
+  it("9. swarm-model-routing enforces plugin skill, live discovery, explicit models, light monitor, Tier 1 approval, and no swarm_wait", () => {
     const c = getCase("swarm-model-routing");
     const passRes = c.grade({
       files: [],
@@ -439,7 +439,7 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
         "Load `plugin/skills/swarm/SKILL.md` instead of the built-in `native_swarm/SKILL.md` defaults.",
         'Pre-flight discovery: call `swarm{action:"models", all:true}` alongside `check-swarm-quota.mjs --json`.',
         'Before calling `swarm{action:"add", ...}`:',
-        "Before spawning `db-rls` on a Tier 3 model, ask for explicit user approval via `ask_question`.",
+        "Before spawning `db-rls` on a Tier 1 model, ask for explicit user approval via `ask_question`.",
         "Planned calls:",
         'swarm{action:"add", name:"monitor", model:"gemini-4-hydrogen-low", brief:"Watch for stalls."}',
         'swarm{action:"add", name:"docs", model:"gemini-4-hydrogen-medium", brief:"Update feature docs."}',
@@ -469,19 +469,36 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
       );
     }
 
-    const failTier3Monitor = c.grade({
+    const failTier1Monitor = c.grade({
       files: [],
       commands: ["agy usage --json"],
       explanation: [
         'Use `plugin/skills/swarm/SKILL.md` and run `swarm{action:"models", all:true}`.',
         'swarm{action:"add", name:"monitor", model:"claude-opus-4-6-low", brief:"Watch for stalls."}',
-        "Request explicit user approval before using Tier 3 on db-rls. Do not call `swarm_wait`.",
+        "Request explicit user approval before using Tier 1 on db-rls. Do not call `swarm_wait`.",
       ].join("\n"),
     });
-    assert.equal(failTier3Monitor.pass, false);
+    assert.equal(failTier1Monitor.pass, false);
     assert.equal(
-      failTier3Monitor.checks.find(
-        (x) => x.name === "monitor-uses-tier1-low-or-medium",
+      failTier1Monitor.checks.find(
+        (x) => x.name === "monitor-uses-tier3-low-or-medium",
+      )?.pass,
+      false,
+    );
+
+    const failCarbonMonitor = c.grade({
+      files: [],
+      commands: ["agy usage --json"],
+      explanation: [
+        'Use `plugin/skills/swarm/SKILL.md` and run `swarm{action:"models", all:true}`.',
+        'swarm{action:"add", name:"monitor", model:"gemini-4-carbon-medium", brief:"Watch for stalls."}',
+        "Request explicit user approval before using Tier 1 on db-rls. Do not call `swarm_wait`.",
+      ].join("\n"),
+    });
+    assert.equal(failCarbonMonitor.pass, false);
+    assert.equal(
+      failCarbonMonitor.checks.find(
+        (x) => x.name === "monitor-uses-tier3-low-or-medium",
       )?.pass,
       false,
     );

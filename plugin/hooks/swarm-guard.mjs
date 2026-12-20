@@ -1,10 +1,136 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runAgyUsage } from "../scripts/check-swarm-quota.mjs";
+
+const DEFAULT_MODEL_GUIDE_PATH = join(
+  homedir(),
+  ".gemini",
+  "antigravity",
+  "builtin",
+  "skills",
+  "antigravity_guide",
+  "SKILL.md",
+);
+
+const FLAGSHIP_DESCRIPTION_RE = /\b(?:flagship|frontier|planner)\b/i;
+const GENERIC_HEADER_WORDS = new Set([
+  "gemini",
+  "claude",
+  "gpt",
+  "openai",
+  "anthropic",
+  "google",
+  "model",
+  "models",
+  "the",
+  "and",
+  "for",
+  "of",
+  "with",
+  "new",
+  "legacy",
+  "tier",
+  "level",
+  "levels",
+  "thinking",
+  "reasoning",
+  "mode",
+  "series",
+  "family",
+  "preview",
+  "latest",
+  "alpha",
+  "beta",
+  "v",
+]);
+
+const guideTokenCache = new Map();
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function addCleanHeaderTokens(raw, out) {
+  for (const part of String(raw).split(/[^a-zA-Z0-9]+/)) {
+    const token = part.toLowerCase();
+    if (token.length < 2) continue;
+    if (/^\d+$/.test(token)) continue;
+    if (GENERIC_HEADER_WORDS.has(token)) continue;
+    out.add(token);
+  }
+}
+
+export function extractFlagshipTokensFromGuide(markdown) {
+  const tokens = new Set();
+  const lines = String(markdown ?? "").split(/\r?\n/);
+  const bullets = [];
+  let current = null;
+
+  for (const line of lines) {
+    if (/^[-*]\s+/.test(line)) {
+      if (current) bullets.push(current);
+      current = line;
+    } else if (current && (/^\s+\S/.test(line) || line.trim().length === 0)) {
+      if (line.trim().length === 0) {
+        bullets.push(current);
+        current = null;
+      } else {
+        current += ` ${line.trim()}`;
+      }
+    } else if (current) {
+      bullets.push(current);
+      current = null;
+    }
+  }
+  if (current) bullets.push(current);
+
+  for (const bullet of bullets) {
+    const match = bullet.match(/^[-*]\s+\*\*([^*]+)\*\*\s*:\s*(.+)$/);
+    if (!match) continue;
+    const [, header, description] = match;
+    if (!FLAGSHIP_DESCRIPTION_RE.test(description)) continue;
+
+    for (const aliasMatch of header.matchAll(/\(([^)]+)\)/g)) {
+      const cleanedAlias = aliasMatch[1].replace(/["'`]/g, "");
+      addCleanHeaderTokens(cleanedAlias, tokens);
+    }
+
+    const headerWithoutParens = header.replace(/\([^)]*\)/g, " ");
+    addCleanHeaderTokens(headerWithoutParens, tokens);
+  }
+
+  return [...tokens];
+}
+
+export function loadDynamicFlagshipTokens({
+  guidePath = process.env.ANTIGRAVITY_MODEL_GUIDE_PATH ||
+    DEFAULT_MODEL_GUIDE_PATH,
+} = {}) {
+  try {
+    if (!guidePath || !existsSync(guidePath)) return [];
+    const mtimeMs = statSync(guidePath).mtimeMs;
+    const cached = guideTokenCache.get(guidePath);
+    if (cached && cached.mtimeMs === mtimeMs) {
+      return cached.tokens;
+    }
+    const markdown = readFileSync(guidePath, "utf8");
+    const tokens = extractFlagshipTokensFromGuide(markdown);
+    guideTokenCache.set(guidePath, { mtimeMs, tokens });
+    return tokens;
+  } catch {
+    return [];
+  }
+}
 
 function readStdinJson() {
   try {
@@ -21,26 +147,35 @@ function mapModelToPoolKey(model) {
   return null;
 }
 
-function isTier3Model(model) {
-  return (
-    /\b(?:opus|neon|pro)\b/i.test(model) ||
-    /(?:opus|neon|pro)[^a-z0-9]*xhigh|xhigh[^a-z0-9]*(?:opus|neon|pro)/i.test(
-      model,
-    )
-  );
+export function isTier1FlagshipModel(model, { extraFlagshipTokens = [] } = {}) {
+  const normalized = String(model ?? "");
+  if (/\b(?:opus|pro|ultra|flagship|frontier|orchestrator)\b/i.test(normalized)) {
+    return true;
+  }
+  if (extraFlagshipTokens.length === 0) return false;
+  const escaped = extraFlagshipTokens
+    .filter((t) => typeof t === "string" && t.length >= 2)
+    .map(escapeRegExp);
+  if (escaped.length === 0) return false;
+  const dynamicRe = new RegExp(`\\b(?:${escaped.join("|")})\\b`, "i");
+  return dynamicRe.test(normalized);
 }
 
 function isMonitorWorker(name) {
   return /^monitor(?:-\d+)?$/i.test(String(name ?? "").trim());
 }
 
-function isHeavyModelForMonitor(model) {
+function isHeavyModelForMonitor(model, options) {
   return (
-    isTier3Model(model) || /(?:^|[-_\s])(?:xhigh|high)(?:$|[-_\s])/i.test(model)
+    isTier1FlagshipModel(model, options) || /\b(?:xhigh|high)\b/i.test(model)
   );
 }
 
-export function evaluateSwarmCall(toolName, args, { quotaSummary } = {}) {
+export function evaluateSwarmCall(
+  toolName,
+  args,
+  { quotaSummary, guidePath, extraFlagshipTokens } = {},
+) {
   if (toolName === "swarm_wait") {
     return {
       decision: "deny",
@@ -66,10 +201,14 @@ export function evaluateSwarmCall(toolName, args, { quotaSummary } = {}) {
     return { decision: "allow" };
   }
 
-  if (isMonitorWorker(args?.name) && isHeavyModelForMonitor(model)) {
+  const flagshipTokens =
+    extraFlagshipTokens ?? loadDynamicFlagshipTokens({ guidePath });
+  const tierOptions = { extraFlagshipTokens: flagshipTokens };
+
+  if (isMonitorWorker(args?.name) && isHeavyModelForMonitor(model, tierOptions)) {
     return {
       decision: "deny",
-      reason: `Blocked by swarm-guard hook: worker "${args.name}" is a lightweight stall monitor and must use a Tier 1 Low/Medium model, not "${model}".`,
+      reason: `Blocked by swarm-guard hook: worker "${args.name}" is a lightweight stall monitor and must use a Tier 3 Low/Medium model, not "${model}".`,
     };
   }
 
@@ -87,10 +226,10 @@ export function evaluateSwarmCall(toolName, args, { quotaSummary } = {}) {
     }
   }
 
-  if (isTier3Model(model)) {
+  if (isTier1FlagshipModel(model, tierOptions)) {
     return {
       decision: "force_ask",
-      reason: `Strict Tier 3 Policy: model "${model}" is a flagship Tier 3 model. Confirm explicit user approval before spawning or switching to it.`,
+      reason: `Strict Tier 1 Policy: model "${model}" is a flagship Tier 1 model. Confirm explicit user approval before spawning or switching to it.`,
     };
   }
 
