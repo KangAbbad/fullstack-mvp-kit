@@ -8,7 +8,7 @@
   "suggestedPrompts": [
     "Bootstrap a new greenfield app specification with mobile-first per-role ergonomics and tactile UI design",
     "Break down the approved feature specification into parallel wave handoff files and GitHub Issues",
-    "Run /swarm on the handoff waves with dual-pool quota balancing and strict Tier 3 approval"
+    "Run /swarm on the handoff waves with dual-pool quota balancing and strict Tier 1 approval"
   ],
   "keywords": [
     "fullstack",

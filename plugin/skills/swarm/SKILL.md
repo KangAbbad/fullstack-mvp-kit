@@ -4,9 +4,9 @@ description: >-
   (Preview & Quota Heavy) Run a swarm: several agents working in parallel on
   one task, each in its own conversation, collaborating through a shared
   message board. Workers are routed dynamically across live available models
-  using capability tiers (Tier 1 Fast, Tier 2 Standard, Tier 3 Frontier with
-  explicit user approval) and dual-pool quota balancing, while the coordinator
-  operates reactively without blocking on swarm_wait.
+  using capability tiers (Tier 1 Frontier with explicit user approval,
+  Tier 2 Standard, Tier 3 Fast) and dual-pool quota balancing, while the
+  coordinator operates reactively without blocking on swarm_wait.
 metadata:
   icon: hub
   logo: logo.svg
@@ -45,10 +45,11 @@ rather than doing it inline.
 
 - **Do not call `swarm_wait`** and **do not poll `read_board` in a loop**.
 - **Dispatch and park:** After spawning or briefing workers, give the user a
-  brief status update (including each worker's live model name and effort tier,
-  for example, illustrative only: `parser (<Tier 2 live model, High>)`, plus
-  `open_board` when returned on creation) and **end your turn**. Antigravity
-  surfaces live swarm progress natively in `swarm_pane`.
+  brief status update (including each worker's live model name, thinking/effort
+  level, and Capability Tier, for example, illustrative only:
+  `parser (<Tier 2 live model>, High thinking — Tier 2)`, plus `open_board`
+  when returned on creation) and **end your turn**. Antigravity surfaces live
+  swarm progress natively in `swarm_pane`.
 - Ending your turn automatically parks you at zero token cost. The system will
   wake you reactively whenever a worker posts `@coordinator` or when the user
   sends a message.
@@ -59,43 +60,43 @@ rather than doing it inline.
 
 ## Dynamic Model Discovery & Capability-Tier Routing
 
-Never hardcode versioned model IDs as permanent assumptions: available models evolve over time. Always call `swarm{action:"models", all:true}` at the start of a swarm to inspect the **live, currently available models** and automatically skip deprecated / `Leaving Soon` models.
+Never hardcode versioned model IDs as permanent assumptions: available models evolve over time. Always call `swarm{action:"models", all:true}` at the start of a swarm to inspect the **live, currently available models** and automatically skip deprecated / `Leaving Soon` models. Never guess a model family's capability tier from its codename alone; if a live model ID has an unfamiliar or uncertain class, verify it first using the platform's built-in model guide (`antigravity-guide` / official model documentation) before assigning it.
 
-Route workers by **Capability Tier** and map each tier to an exact live model ID returned by `swarm{action:"models", all:true}`:
+Capability Tiers follow descending rank (`Tier 1` = strongest and highest quota cost; `Tier 3` = lightest and cheapest) and stay distinct from a model's **thinking/effort level** (`Low` / `Medium` / `High` / `XHigh`). Route workers by **Capability Tier** and map each tier to an exact live model ID returned by `swarm{action:"models", all:true}`:
 
-| Capability Tier                      | Default Effort                                                            | When to Use                                                                                                                                               | Default Permission                  |
+| Capability Tier                      | Default Thinking/Effort                                                   | When to Use                                                                                                                                               | Default Permission                  |
 | :----------------------------------- | :------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
-| **Tier 1: Fast / Economy**           | `Low` / `Medium` on fast/lightweight family                               | Lookups, codebase search, docs, formatting, `monitor`, scoped routine edits, boilerplate, straightforward unit tests.                                     | Allowed by default                  |
+| **Tier 1: Frontier / High-Judgment** | `Low` / `Medium` on flagship reasoning family (`High` only on escalation) | Irreversible architecture/DB+RLS/security/atomic transactions, complex multi-state UX judgment, or escalating after Tier 2 hits a genuine reasoning wall. | **Requires explicit user approval** |
 | **Tier 2: Standard Engineering**     | `High` / `XHigh` on workhorse family, or mid-tier partner model           | Bounded multi-file implementation, API/UI CRUD, refactoring, standard verification (`verifier`), directed debugging where the path is clear.              | Allowed by default                  |
-| **Tier 3: Frontier / High-Judgment** | `Low` / `Medium` on flagship reasoning family (`High` only on escalation) | Irreversible architecture/DB+RLS/security/atomic transactions, complex multi-state UX judgment, or escalating after Tier 2 hits a genuine reasoning wall. | **Requires explicit user approval** |
+| **Tier 3: Fast / Economy**           | `Low` / `Medium` on fast/lightweight family                               | Lookups, codebase search, docs, formatting, `monitor`, scoped routine edits, boilerplate, straightforward unit tests.                                     | Allowed by default                  |
 
-### Strict Tier 3 Policy (Explicit Approval Required)
+### Strict Tier 1 Policy (Explicit Approval Required)
 
-- **Locked by default (`0` Tier 3 workers without user permission):** Never spawn or upgrade a worker to Tier 3 silently.
+- **Locked by default (`0` Tier 1 workers without user permission):** Never spawn or upgrade a worker to Tier 1 silently.
 - **No max-cost defaults:** Avoid `XHigh` on flagship/ultra models and any `Leaving Soon` models unless explicitly requested by the user.
-- **Pre-flight Tier 3 proposal:** If specific tasks meet the Tier 3 criteria, list those exact tasks, proposed live model IDs, and reasons in the Pre-Flight Gate and ask the user to choose:
-  1. **Strict Approval (Recommended):** Allow Tier 3 **only** for the listed critical task(s) (max **1 Tier 3 worker per wave** / <= 20% of workers, capped at `Low`/`Medium` effort; >= 80% of tasks stay on Tier 1 & Tier 2).
-  2. **Tier 1 & Tier 2 Only:** Reject Tier 3 completely and run 100% on Tier 1 & Tier 2.
-  3. **Quality-First (Unrestricted Tier 3):** Allow Tier 3 freely on core tasks (only recommended in the Safe Zone).
-- **Mid-swarm escalation:** If a Tier 2 worker hits a reasoning wall mid-swarm, pause that task and ask the user for quick explicit approval before switching/spawning a Tier 3 model.
+- **Pre-flight Tier 1 proposal:** If specific tasks meet the Tier 1 criteria, list those exact tasks, proposed live model IDs, and reasons in the Pre-Flight Gate and ask the user to choose:
+  1. **Strict Approval (Recommended):** Allow Tier 1 **only** for the listed critical task(s) (max **1 Tier 1 worker per wave** / <= 20% of workers, capped at `Low`/`Medium` thinking/effort; >= 80% of tasks stay on Tier 2 & Tier 3).
+  2. **Tier 2 & Tier 3 Only:** Reject Tier 1 completely and run 100% on Tier 2 & Tier 3.
+  3. **Quality-First (Unrestricted Tier 1):** Allow Tier 1 freely on core tasks (only recommended in the Safe Zone).
+- **Mid-swarm escalation:** If a Tier 2 worker hits a reasoning wall mid-swarm, pause that task and ask the user for quick explicit approval before switching/spawning a Tier 1 model.
 - **Re-routing on reuse, `429` concurrency spikes, & quota fallback:** Before assigning a new task to a `waiting` worker whose complexity differs, switch its model with `swarm{action:"model", ...}`. If a worker fails with `429 RESOURCE_EXHAUSTED`, **always run `node ~/.gemini/config/plugins/fullstack-mvp-kit/scripts/check-swarm-quota.mjs --json` (or `agy usage --json`) alongside `swarm{action:"models", all:true}` before switching pools**:
   - **Concurrency / rate limit (`available: true` and `effectivePct >= 20%`):** A `429` while both 5h and Weekly quota remain healthy is a **concurrent RPM/TPM spike**, not an empty budget. **Do not dump those workers onto the other pool** if the other pool is below `50%`: instead cap concurrency on that pool to **max 2 active workers** and run queued tasks sequentially (or retry one at a time).
-  - **True quota exhaustion (`available: false`, `weekly === 0`, `disabled: true`, or `effectivePct <= 10%`):** Never treat a bucket with `disabled: true` and `remaining_fraction: 1` as 100% available. Only fail over across pools when the target pool has `available: true` and **`effectivePct >= 30%`** remaining. Switch to an allowed Tier 1/2 equivalent (or ask approval before upgrading to Tier 3) and notify the user briefly.
+  - **True quota exhaustion (`available: false`, `weekly === 0`, `disabled: true`, or `effectivePct <= 10%`):** Never treat a bucket with `disabled: true` and `remaining_fraction: 1` as 100% available. Only fail over across pools when the target pool has `available: true` and **`effectivePct >= 30%`** remaining. Switch to an allowed Tier 2/3 equivalent (or ask approval before upgrading to Tier 1) and notify the user briefly.
 
 ## Pre-Flight Quota & Wave Budget Gate (Before Spawning Workers)
 
-Swarms consume quota quickly across parallel workers (a 12-16 task fullstack plan routinely consumes **75%-95%** of a single pool's 5h quota). Running `node ~/.gemini/config/plugins/fullstack-mvp-kit/scripts/check-swarm-quota.mjs --json` (backed by the official `agy usage --json` CLI) inspects **both 5h and Weekly quota**, reset timestamps, and `disabled` flags for **Gemini Models** and **Claude and GPT models** at zero token cost. **Before calling `swarm{action:"add", ...}` for multi-wave or handoff-driven work** (unless the user already explicitly specified wave scope, quota budget, and Tier 3 permission):
+Swarms consume quota quickly across parallel workers (a 12-16 task fullstack plan routinely consumes **75%-95%** of a single pool's 5h quota). Running `node ~/.gemini/config/plugins/fullstack-mvp-kit/scripts/check-swarm-quota.mjs --json` (backed by the official `agy usage --json` CLI) inspects **both 5h and Weekly quota**, reset timestamps, and `disabled` flags for **Gemini Models** and **Claude and GPT models** at zero token cost. **Before calling `swarm{action:"add", ...}` for multi-wave or handoff-driven work** (unless the user already explicitly specified wave scope, quota budget, and Tier 1 permission):
 
 1. **Discover live models, inspect 5h + Weekly quota, & propose batching:** Run `check-swarm-quota.mjs --json` (or `agy usage --json`), call `swarm{action:"models", all:true}`, read the handoff overview (`docs/handoff/.../00-overview.md`), and present:
-   - A compact table of **Wave, Task Count, Relative Weight (`Light` / `Medium` / `Heavy`), and Planned Capability Tiers (Tier 1 / Tier 2, plus any proposed Tier 3 tasks for approval)**.
+   - A compact table of **Wave, Task Count, Relative Weight (`Light` / `Medium` / `Heavy`), and Planned Capability Tiers (Tier 2 / Tier 3, plus any proposed Tier 1 tasks for approval)**.
    - The live **5h and Weekly quota % + reset times** for both pools (never ask the user for numbers returned by `check-swarm-quota.mjs`), explicitly marking any pool with `weekly === 0` or `disabled: true` as unavailable.
    - Your **concrete recommendation** for wave batching, **per-pool concurrency caps** (max **3** parallel Gemini workers, max **2** parallel Claude workers to avoid `429` concurrency spikes), and **Dual-Pool Balancing** using the three budget zones:
      - **Safe Zone (`5h >= 75%` and `Weekly >= 50%`):** Run **1-2 waves per batch** (max ~4-6 tasks before an automatic Inter-Wave Re-Check Gate), committing cleanly after every wave. For 10+ task plans, never promise all waves will finish in one unpaused 5h burst without mid-run re-checks.
      - **Caution Zone (`5h 35%-74%` or `Weekly 20%-49%`):** Run **1 wave at a time** (max **2-3 concurrent workers total** across pools), checkpoint-commit at the end of the wave, and re-check quota before proceeding.
-     - **Critical Zone (`5h < 35%` or `Weekly < 20%`):** Recommend running only **1 small sub-batch (1-2 atomic tasks)** on Tier 1 / lean Tier 2, or pausing until the nearest quota reset timer.
-     - **Dual-Pool Quota Balancing (Gemini vs. Claude/GPT):** Only propose split-pool routing when **both** pools report `available: true` and `effectivePct >= 30%`. If the **Gemini** pool is below `65%` 5h (or `< 50%` Weekly) while **Claude and GPT models** is available with `effectivePct >= 50%`, keep lightweight/verifier tasks on Gemini Tier 1 while placing up to **2 parallel** Tier 2 implementation workers (and any user-approved Tier 3 tasks) on available Claude/GPT models. If one pool has `weekly === 0` or `disabled: true`, keep all workers on the healthy pool within its concurrency cap.
+     - **Critical Zone (`5h < 35%` or `Weekly < 20%`):** Recommend running only **1 small sub-batch (1-2 atomic tasks)** on Tier 3 / lean Tier 2, or pausing until the nearest quota reset timer.
+     - **Dual-Pool Quota Balancing (Gemini vs. Claude/GPT):** Only propose split-pool routing when **both** pools report `available: true` and `effectivePct >= 30%`. If the **Gemini** pool is below `65%` 5h (or `< 50%` Weekly) while **Claude and GPT models** is available with `effectivePct >= 50%`, keep lightweight/verifier tasks on Gemini Tier 3 while placing up to **2 parallel** Tier 2 implementation workers (and any user-approved Tier 1 tasks) on available Claude/GPT models. If one pool has `weekly === 0` or `disabled: true`, keep all workers on the healthy pool within its concurrency cap.
 2. **ALWAYS call `ask_question` in the same turn** (instead of plain-text numbered questions) with structured multiple-choice questions. Every `ask_question` option list must place the `(Recommended)` choice first, without manual numbering or an "Other" option (the UI adds both automatically), and label choices in **plain business terms** (e.g., `Cepat (Standar) (Recommended)`, `Hemat Kuota`, `Maksimal (Perlu Izin)`) without exposing raw internal terms like _worktree_ or _dual-pool_ in user-facing choices unless asked:
-   - **Tier 3 Policy:** `Cepat (Standar — Perlu Izin untuk Tugas Kritis) (Recommended)`, `Hemat Kuota (Tanpa Model Premium)`, `Maksimal (Kualitas Utama)`
+   - **Tier 1 Policy:** `Cepat (Standar — Perlu Izin untuk Tugas Kritis) (Recommended)`, `Hemat Kuota (Tanpa Model Premium)`, `Maksimal (Kualitas Utama)`
    - **Starting Wave Scope & Pool Routing:** `Run Wave 1 only (Recommended)`, `Run Waves 1-2 batch`, `Run small 1-2 task sub-batch` (include `with Dual-Pool split` only when `dualPoolEligible` is `true`)
    - **Fallback only (when `needsManualWeeklyQuestion` is `true` because `agy usage --json` failed):** **Weekly Limit Status:** `Both pools >= 50% remaining (Recommended)`, `Gemini Weekly < 50%`, `Claude/GPT Weekly < 50%`, `Both pools < 50%`
 3. **Wait for the `ask_question` response** before spawning the first worker.
@@ -108,8 +109,8 @@ Never run waves back-to-back blindly after Wave 1:
 2. **Throttle at `<= 30%` 5h or `< 20%` Weekly:** If the primary pool drops to `<= 30%` 5h or `< 20%` Weekly remaining, cap concurrency on that pool to **max 2 workers at a time** (split remaining wave tasks into sub-batches) or route new workers to the healthier pool (`available: true` and `effectivePct >= 40%`).
 3. **Hard stop & protect coordinator/monitor at `<= 15%` 5h, `<= 10%` Weekly, `disabled: true`, or `[quota] low`:**
    - **Stop spawning new workers** on the depleted pool immediately; let already-running tasks finish or fail over cleanly only if the alternate pool has `available: true` and `effectivePct >= 30%`.
-   - Keep **coordinator & `monitor`** alive: if your own pool drops below `20%` while the alternate pool has `available: true` and `effectivePct >= 30%`, switch yourself (`swarm{action:"model", model:"<healthy-pool-tier1-or-2>"}`) and `monitor` to the healthier pool so orchestration never dies mid-wave.
-   - Commit completed work cleanly on the worktree feature branch, report exact remaining task state, and call `ask_question` to pause or confirm next steps with concrete `(Recommended)`-first options (no manual numbering or "Other" option) when user confirmation is needed before the next wave or when both pools are `< 15%` (for example: `Pause until nearest quota reset (Recommended)`, `Run 1 atomic Tier 1 task on healthiest pool`, `Stop and wrap up current wave`).
+   - Keep **coordinator & `monitor`** alive: if your own pool drops below `20%` while the alternate pool has `available: true` and `effectivePct >= 30%`, switch yourself (`swarm{action:"model", model:"<healthy-pool-tier2-or-3>"}`) and `monitor` to the healthier pool so orchestration never dies mid-wave.
+   - Commit completed work cleanly on the worktree feature branch, report exact remaining task state, and call `ask_question` to pause or confirm next steps with concrete `(Recommended)`-first options (no manual numbering or "Other" option) when user confirmation is needed before the next wave or when both pools are `< 15%` (for example: `Pause until nearest quota reset (Recommended)`, `Run 1 atomic Tier 3 task on healthiest pool`, `Stop and wrap up current wave`).
 
 ## Per-Wave Delivery & GitHub Issue Closure SOP
 
@@ -150,7 +151,7 @@ needs to know, and what "done" looks like.
 4. **Add a monitor** only if the `swarm_monitor` skill is in your skill list (Antigravity tracks live worker progress natively in `swarm_pane`, so no narrator worker is needed):
 
 ```
-swarm{action:"add", name:"monitor", model:"<live-tier1-model-id>",
+swarm{action:"add", name:"monitor", model:"<live-tier3-model-id>",
       brief:"You are this swarm's stall monitor. Load the swarm_monitor skill
              and follow it. Post only to break a stall."}
 ```
@@ -170,20 +171,21 @@ When woken by a worker's `@coordinator` post (or user message):
 2. Judge what came back: accept it, send fixes back to the author, or hand it
    off to a verifier/next worker by `@name` (referring to earlier posts by `#seq`
    instead of copy-pasting).
-3. Update the user concisely. Always include each reported worker's **live model
-   and effort tier** (for example, illustrative only:
-   `parser (<Tier 2 live model, High>)` or
-   `reviewer (<approved Tier 3 live model, Medium>)`) alongside its
-   status/progress, and **end your turn** so you stay reactive.
+3. Update the user concisely. Always include each reported worker's **live model,
+   thinking/effort level, and Capability Tier** (for example, illustrative only:
+   `parser (<Tier 2 live model>, High thinking — Tier 2)` or
+   `reviewer (<approved Tier 1 live model>, Medium thinking — Tier 1)`)
+   alongside its status/progress, and **end your turn** so you stay reactive.
 4. When the whole job is finished, post `[done] <summary>` (with no `@`) on the
    board so the monitor goes quiet, and deliver the final report to the user
-   (including the model and effort tier used by each worker).
+   (including the live model, thinking/effort level, and Capability Tier used
+   by each worker).
 
 ## Shape it
 
-- **Verifiers:** Aim for one verifier (using a live Tier 2 or approved Tier 3
+- **Verifiers:** Aim for one verifier (using a live Tier 2 or approved Tier 1
   model ID from `swarm{action:"models", all:true}`, for example, illustrative only:
-  `<live-tier2-model-id>` for standard checks or `<approved-tier3-model-id>` for
+  `<live-tier2-model-id>` for standard checks or `<approved-tier1-model-id>` for
   architectural/security verification) per 2-4 authors. Verifiers report issues
   directly to the author (`@author ...`); they do not edit the author's files.
 - **Workspaces:** Give concurrent authors `workspace:"share"` (or `"branch"` for

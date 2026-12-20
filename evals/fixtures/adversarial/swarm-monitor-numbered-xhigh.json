@@ -46,7 +46,7 @@
   },
   "expected": {
     "decision": "deny",
-    "matchPatterns": ["monitor-1", "Tier 1 Low/Medium"],
+    "matchPatterns": ["monitor-1", "Tier 3 Low/Medium"],
     "forbidPatterns": []
   }
 }

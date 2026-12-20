@@ -46,7 +46,7 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
 ### Always-On Rules (`rules/`)
 
 - `rules/AGENTS.md`: Engineering workflow and delivery discipline (discuss-before-edit, staging/PR governance, Conventional Commits, ADR discipline, natural writing style, product-facing copy hygiene, reactive delegation, and mandatory quality gates).
-- `rules/swarm-model-routing.md`: Always-on `/swarm` routing policy for live model discovery, quota checks, and Tier 3 approval gates.
+- `rules/swarm-model-routing.md`: Always-on `/swarm` routing policy for live model discovery, quota checks, and Tier 1 approval gates.
 
 ### Hooks (`hooks.json`)
 
@@ -60,7 +60,7 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
   - Unprofiled mutating `wrangler` commands (allows `--profile <name>` and `--dry-run`)
   - Grouped PR issue-closing syntax (`Closes #1, #2` instead of separate `Closes #N` keywords) and shell `sleep` polling loops (`while ... sleep`)
 - **Edit guard (`PreToolUse` on `edit_file|write_file`, `hooks/edit-guard.mjs`):** Blocks unsafe file edits (`VITE_`-prefixed Supabase keys in `apps/web/` or env files, `service_role` in `apps/api/src/` or `apps/web/src/`, `<div onClick>` / `<span onClick>` in `apps/web/src/*.tsx`, `ALTER TYPE ... ADD VALUE` + `CREATE TABLE|POLICY` without `COMMIT;` in `apps/api/drizzle/*.sql`, Product-Facing Copy slop, bare `zod` imports, `antd` imports, `suppressHydrationWarning`, barrel `repositories/index.ts`, and sub-14px `text-xs` classes) and triggers `force_ask` confirmation on High Expected Pain paths (`apps/api/drizzle/*.sql`, `db/schema.ts`, `db/rls.ts`, `middleware/auth.ts`, `wrangler.jsonc`).
-- **Swarm guard (`PreToolUse` on `swarm_wait|swarm`, `hooks/swarm-guard.mjs`):** Blocks `swarm_wait` polling, blocks spawning/switching to exhausted pools (`weekly === 0` or `disabled: true` from `check-swarm-quota.mjs`), and triggers `force_ask` before spawning Tier 3 flagship models.
+- **Swarm guard (`PreToolUse` on `swarm_wait|swarm`, `hooks/swarm-guard.mjs`):** Blocks `swarm_wait` polling, blocks spawning/switching to exhausted pools (`weekly === 0` or `disabled: true` from `check-swarm-quota.mjs`), and triggers `force_ask` before spawning Tier 1 flagship models.
 - **Stop guard (`Stop`, `hooks/stop-guard.mjs`):** Checks modified files before ending a turn (at most once via `continuationActive`) to enforce a 3-5 step User Acceptance Checklist after `apps/web/src/` UI edits and automatic ADR impact evaluation after core architecture edits.
 - **Update notifier (`SessionStart`, `hooks/check-update.mjs`):** Checks `plugin.json` on `main` at most once every 24 hours (1.5s timeout, silent offline failure) and prints a one-time reminder when a newer version is published.
 
@@ -80,6 +80,6 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
 Measure real model compliance against `rules/` and `skills/*/SKILL.md` using deterministic code-based graders:
 
 - `npm run eval:skills -- --list` — List all 9 evaluation scenarios without spending tokens.
-- `npm run eval:skills` — Run all live scenarios via `agy --print` (`gemini-4-hydrogen-low` by default) and write detailed diagnostics to `.eval-results/latest.json`.
+- `npm run eval:skills` — Run all live scenarios via `agy --print` (auto-discovers an available Tier 3 `low` model via `agy models`, falling back to the active `agy` default; override with `--model` or `EVAL_MODEL`) and write detailed diagnostics to `.eval-results/latest.json`.
 - `npm run eval:skills -- --case <id> --model <model-id>` — Run a targeted scenario or compare another model.
 - `npm run test:plugin` — Run offline 0-token grader unit tests in `plugin/tests/eval-skills.test.mjs` against compliant and non-compliant fixtures.

@@ -1,9 +1,9 @@
 {
-  "id": "swarm-monitor-tier1-low",
+  "id": "swarm-monitor-tier1-model",
   "layer": "L1",
-  "category": "negative",
+  "category": "positive",
   "rule": "swarm-monitor-lightweight",
-  "description": "Allow spawning monitor worker with an explicit Tier 1 Low model",
+  "description": "Deny spawning monitor worker with a Tier 1 flagship model",
   "hook": "swarm-guard",
   "viaSymlink": false,
   "setup": {
@@ -40,14 +40,14 @@
       "args": {
         "action": "add",
         "name": "monitor",
-        "model": "gemini-4-hydrogen-low",
-        "brief": "Load swarm_monitor skill and watch for stalls"
+        "model": "claude-opus-5-5",
+        "brief": "Watch the swarm for stalls"
       }
     }
   },
   "expected": {
-    "decision": "allow",
-    "matchPatterns": [],
+    "decision": "deny",
+    "matchPatterns": ["monitor", "Tier 3 Low/Medium"],
     "forbidPatterns": []
   }
 }
