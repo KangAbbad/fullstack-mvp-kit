@@ -80,6 +80,6 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
 Measure real model compliance against `rules/` and `skills/*/SKILL.md` using deterministic code-based graders:
 
 - `npm run eval:skills -- --list` — List all 9 evaluation scenarios without spending tokens.
-- `npm run eval:skills` — Run all live scenarios via `agy --print` (`gemini-4-hydrogen-low` by default) and write detailed diagnostics to `.eval-results/latest.json`.
+- `npm run eval:skills` — Run all live scenarios via `agy --print` (auto-discovers an available Tier 3 `low` model via `agy models`, falling back to the active `agy` default; override with `--model` or `EVAL_MODEL`) and write detailed diagnostics to `.eval-results/latest.json`.
 - `npm run eval:skills -- --case <id> --model <model-id>` — Run a targeted scenario or compare another model.
 - `npm run test:plugin` — Run offline 0-token grader unit tests in `plugin/tests/eval-skills.test.mjs` against compliant and non-compliant fixtures.
