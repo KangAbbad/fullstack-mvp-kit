@@ -36,13 +36,13 @@ See [`plugin/README.md`](./plugin/README.md) for update commands, pinning releas
 ### Rules (`plugin/rules/`)
 
 - `AGENTS.md`: Always-on delivery workflow, staging/PR governance, Conventional Commits, ADR discipline, natural writing style, product-facing copy hygiene, and reactive delegation.
-- `swarm-model-routing.md`: Always-on routing policy for `/swarm` model discovery, quota checks, and Tier 3 approval gates.
+- `swarm-model-routing.md`: Always-on routing policy for `/swarm` model discovery, quota checks, and Tier 1 approval gates.
 
 ### Hooks (`plugin/hooks.json`)
 
 - `safety-guard` (`PreToolUse` on `run_command`): Blocks bulk `git add`, `git commit --no-verify`, direct pushes to `main` when `staging` exists, wrong PR bases, `gh auth switch`, unprofiled mutating `wrangler` commands, grouped `Closes #1, #2` syntax, and `sleep` polling loops.
 - `edit-guard` (`PreToolUse` on `edit_file|write_file`): Blocks unsafe edits (client-exposed Supabase keys, `service_role` in app code, clickable `<div>`/`<span>`, unsplit enum migrations, copy slop, bare `zod` imports, `antd`, `suppressHydrationWarning`, repository barrel files, and sub-14px `text-xs`) and requests confirmation on high-risk schema, auth, and deployment files.
-- `swarm-guard` (`PreToolUse` on `swarm_wait|swarm`): Blocks `swarm_wait` polling and exhausted quota pools, and requests confirmation before spawning Tier 3 flagship models.
+- `swarm-guard` (`PreToolUse` on `swarm_wait|swarm`): Blocks `swarm_wait` polling and exhausted quota pools, and requests confirmation before spawning Tier 1 flagship models.
 - `stop-guard` (`Stop`): Prompts for a User Acceptance Checklist after UI edits and ADR review after core architecture edits.
 - `update-notifier` (`SessionStart`): Checks GitHub once every 24 hours for newer plugin versions (skips local symlinks and CI; disable with `FULLSTACK_MVP_NO_UPDATE_CHECK=1`).
 

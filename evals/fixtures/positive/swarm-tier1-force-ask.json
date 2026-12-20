@@ -1,9 +1,9 @@
 {
-  "id": "swarm-tier3-force-ask",
+  "id": "swarm-tier1-force-ask",
   "layer": "L1",
   "category": "positive",
-  "rule": "swarm-tier3-approval",
-  "description": "Require force_ask user confirmation before spawning a Tier 3 flagship model",
+  "rule": "swarm-tier1-approval",
+  "description": "Require force_ask user confirmation before spawning a Tier 1 flagship model",
   "hook": "swarm-guard",
   "viaSymlink": false,
   "setup": {
@@ -40,14 +40,14 @@
       "args": {
         "action": "add",
         "name": "db-rls",
-        "model": "gemini-4-neon-medium",
+        "model": "claude-opus-5-5-medium",
         "brief": "Design Drizzle schema and RLS policies"
       }
     }
   },
   "expected": {
     "decision": "force_ask",
-    "matchPatterns": ["Tier 3", "Confirm explicit user approval"],
+    "matchPatterns": ["Tier 1", "Confirm explicit user approval"],
     "forbidPatterns": []
   }
 }
