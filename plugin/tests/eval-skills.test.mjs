@@ -8,6 +8,7 @@ import {
   EVAL_RESPONSE_SCHEMA,
   SKILL_EVAL_CASES,
 } from "../../evals/skill-cases.mjs";
+import { pickDefaultEvalModel } from "../../scripts/eval-skills.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 
@@ -501,6 +502,80 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
         (x) => x.name === "monitor-uses-tier3-low-or-medium",
       )?.pass,
       false,
+    );
+  });
+});
+
+describe("pickDefaultEvalModel dynamic model selection", () => {
+  it("skips Tier 1 flagship models (static and dynamic) and picks a non-flagship *-low model without requiring hydrogen", () => {
+    const raw = [
+      "\r\x1b[32m⠋ Fetching available models...\x1b[0m\r⠙ Fetching available models...\rclaude-opus-5-5-low         Claude Opus 5.5 (Low)",
+      "gemini-pro-orchestrator     Orchestrator",
+      "gemini-pro-orchestrator-alt Orchestrator Alt",
+      "gemini-4-neon-low           Gemini Neon (Low)",
+      "gemini-4-carbon-low         Gemini Carbon (Low)",
+      "gemini-5-boron-high         Gemini Boron (High)",
+      "gemini-5-boron-medium       Gemini Boron (Medium)",
+      "gemini-5-boron-low          Gemini Boron (Low)",
+      "gemini-5-argon-low          Gemini Argon (Low)",
+    ].join("\n");
+
+    const picked = pickDefaultEvalModel(raw, {
+      extraFlagshipTokens: ["neon", "carbon"],
+    });
+    assert.equal(picked, "gemini-5-boron-low");
+  });
+
+  it("ignores header and spinner noise lines and falls back to *-medium when no *-low exists", () => {
+    const raw = [
+      "Available models:",
+      "⠋ Fetching available models...",
+      "gemini-4-neon-low       Gemini Neon (Low)",
+      "gemini-5-boron-high     Gemini Boron (High)",
+      "gemini-5-boron-medium   Gemini Boron (Medium)",
+      "claude-opus-5-5-low     Claude Opus 5.5 (Low)",
+    ].join("\n");
+
+    const picked = pickDefaultEvalModel(raw, {
+      extraFlagshipTokens: ["neon", "carbon"],
+    });
+    assert.equal(picked, "gemini-5-boron-medium");
+  });
+
+  it("falls back to the first non-flagship model when neither *-low nor *-medium exists", () => {
+    const raw = [
+      "gemini-4-carbon-high    Gemini Carbon (High)",
+      "gemini-5-boron-high     Gemini Boron (High)",
+    ].join("\n");
+
+    const picked = pickDefaultEvalModel(raw, {
+      extraFlagshipTokens: ["neon", "carbon"],
+    });
+    assert.equal(picked, "gemini-5-boron-high");
+  });
+
+  it("returns null on empty or flagship-only output", () => {
+    assert.equal(
+      pickDefaultEvalModel("", { extraFlagshipTokens: ["neon", "carbon"] }),
+      null,
+    );
+    assert.equal(
+      pickDefaultEvalModel("Available models:\nFetching models...\n", {
+        extraFlagshipTokens: ["neon", "carbon"],
+      }),
+      null,
+    );
+    assert.equal(
+      pickDefaultEvalModel(
+        [
+          "claude-opus-5-5-low       Claude Opus 5.5 (Low)",
+          "gemini-pro-orchestrator   Orchestrator",
+          "gemini-4-neon-low         Gemini Neon (Low)",
+          "gemini-4-carbon-medium    Gemini Carbon (Medium)",
+        ].join("\n"),
+        { extraFlagshipTokens: ["neon", "carbon"] },
+      ),
+      null,
     );
   });
 });
