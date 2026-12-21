@@ -167,7 +167,7 @@ Every drop is darker than the sheet: `--shadow-ink` in light, black in dark. Nev
 - **Buttons never sit inside the card.** Below it, 12px under, 8px apart: full-width 44pt secondary buttons, raised from the sheet as **Ground** says, icon before the label. They must look like real buttons, with enough contrast.
 - Footer stacked, confirm on top, 8px gaps, bottom padding `max(24px, calc(12px + env(safe-area-inset-bottom)))`.
 
-**Motion:** rises in 320ms, sinks in 200ms, solid the whole way (no fade, no blur). Reduced motion: fade only.
+**Motion (opt-in only):** Keep the active UI framework or component library's default sheet animation unless the user explicitly requests custom motion. When building a custom sheet from scratch on explicit request: rises in 320ms, sinks in 200ms, solid the whole way (no fade, no blur); reduced motion: fade only.
 
 **Drag physics**
 
