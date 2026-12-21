@@ -353,6 +353,124 @@ describe('hooks/safety-guard.mjs', () => {
     })
   })
 
+  describe('per-process GH_TOKEN scoping guard', () => {
+    let originRepo
+    let aliasOriginRepo
+    let nonGitDir
+
+    before(() => {
+      originRepo = initTempGitRepo('fmk-gh-origin-', { createStaging: true })
+      execSync('git checkout -b feat/test', { cwd: originRepo, stdio: 'ignore' })
+      execSync('git remote add origin git@github.com:acme/sample-app.git', {
+        cwd: originRepo,
+        stdio: 'ignore',
+      })
+
+      aliasOriginRepo = initTempGitRepo('fmk-gh-alias-', { createStaging: true })
+      execSync('git checkout -b feat/test', { cwd: aliasOriginRepo, stdio: 'ignore' })
+      execSync('git remote add origin git@github.com-work:my-org/portal.git', {
+        cwd: aliasOriginRepo,
+        stdio: 'ignore',
+      })
+
+      nonGitDir = mkdtempSync(join(tmpdir(), 'fmk-gh-non-git-'))
+    })
+
+    after(() => {
+      if (originRepo) rmSync(originRepo, { recursive: true, force: true })
+      if (aliasOriginRepo) rmSync(aliasOriginRepo, { recursive: true, force: true })
+      if (nonGitDir) rmSync(nonGitDir, { recursive: true, force: true })
+    })
+
+    it('denies mutating gh commands without GH_TOKEN in a GitHub repo', () => {
+      const r = runHook('gh pr create --base staging --title "test" --body "Closes #1"', {
+        cwd: originRepo,
+      })
+      assert.equal(r.decision, 'deny')
+      assert.match(r.reason, /acme\/sample-app/)
+      assert.match(r.reason, /GH_TOKEN=/)
+
+      assert.equal(
+        runHook('gh issue create --title "bug"', { cwd: originRepo }).decision,
+        'deny',
+      )
+      assert.equal(
+        runHook('gh api -X POST repos/acme/sample-app/issues -f title="x"', { cwd: originRepo })
+          .decision,
+        'deny',
+      )
+      assert.equal(
+        runHook('gh release create v0.1.0', { cwd: originRepo }).decision,
+        'deny',
+      )
+      assert.equal(
+        runHook('gh pr create --repo acme/sample-app --base staging', { cwd: nonGitDir }).decision,
+        'deny',
+      )
+    })
+
+    it('resolves repo owner across cd segments and SSH host aliases', () => {
+      const r = runHook(`cd ${aliasOriginRepo} && gh issue create --title "x"`, { cwd: nonGitDir })
+      assert.equal(r.decision, 'deny')
+      assert.match(r.reason, /my-org\/portal/)
+    })
+
+    it('allows mutating gh commands with inline or exported GH_TOKEN', () => {
+      assert.equal(
+        runHook(
+          'GH_TOKEN="$(gh auth token -h github.com -u acme)" gh pr create --base staging --body "Closes #1"',
+          { cwd: originRepo },
+        ).decision,
+        'allow',
+      )
+      assert.equal(
+        runHook(
+          'GH_TOKEN="$(gh auth token -h github.com -u member)" gh issue create --title "org task"',
+          { cwd: aliasOriginRepo },
+        ).decision,
+        'allow',
+      )
+      assert.equal(
+        runHook(
+          'export GH_TOKEN="$(gh auth token -h github.com -u acme)" && gh pr create --base staging',
+          { cwd: originRepo },
+        ).decision,
+        'allow',
+      )
+    })
+
+    it('allows read-only gh commands without GH_TOKEN', () => {
+      assert.equal(runHook('gh auth status', { cwd: originRepo }).decision, 'allow')
+      assert.equal(runHook('gh pr list', { cwd: originRepo }).decision, 'allow')
+      assert.equal(runHook('gh pr view 1 --json title', { cwd: originRepo }).decision, 'allow')
+      assert.equal(runHook('gh issue list', { cwd: originRepo }).decision, 'allow')
+      assert.equal(
+        runHook('gh api repos/acme/sample-app/pulls', { cwd: originRepo }).decision,
+        'allow',
+      )
+    })
+
+    it('still denies gh pr merge --delete-branch on staging even when GH_TOKEN is set', () => {
+      const stagingDir = initTempGitRepo('fmk-gh-staging-merge-', { createStaging: true })
+      try {
+        execSync('git checkout staging', { cwd: stagingDir, stdio: 'ignore' })
+        execSync('git remote add origin git@github.com:acme/sample-app.git', {
+          cwd: stagingDir,
+          stdio: 'ignore',
+        })
+        assert.equal(
+          runHook(
+            'GH_TOKEN="$(gh auth token -h github.com -u acme)" gh pr merge --delete-branch',
+            { cwd: stagingDir },
+          ).decision,
+          'deny',
+        )
+      } finally {
+        rmSync(stagingDir, { recursive: true, force: true })
+      }
+    })
+  })
+
   describe('edge cases', () => {
     it('allows non-run_command tool calls', () => {
       assert.equal(runHook('git add -A', { toolName: 'read_file' }).decision, 'allow')

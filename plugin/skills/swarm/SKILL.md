@@ -114,7 +114,7 @@ Never run waves back-to-back blindly after Wave 1:
 
 ## Per-Wave Delivery & GitHub Issue Closure SOP
 
-Never let parallel workers run `git commit`, `git push`, `gh pr`, or `gh issue` concurrently (prevents `.git/index.lock` and `gh` account races). Always keep GitHub CLI account-scoped per process with `GH_TOKEN="$(gh auth token -h github.com -u <owner>)" gh ...` and never run `gh auth switch`. The **coordinator** owns delivery at the end of every completed Wave (and whenever stopping early at a user-requested wave):
+Never let parallel workers run `git commit`, `git push`, `gh pr`, or `gh issue` concurrently (prevents `.git/index.lock` and `gh` account races). Always inspect `origin` owner and `gh auth status` first, keep GitHub CLI account-scoped per process with `GH_TOKEN="$(gh auth token -h github.com -u <owner>)" gh ...` (for Organization repos, pass a logged-in member account), and never run `gh auth switch`. The **coordinator** owns delivery at the end of every completed Wave (and whenever stopping early at a user-requested wave):
 
 1. **Post-wave integration verification:** Before committing, verify cross-worker integration points (such as parent routes rendering `<Outlet />` for child routes, shared DTO/schema parity between API and web, and RBAC permission alignment) and run the repository's full quality gate (`format:check`, `lint`, `lint:tw`, `lint:docs`, `typecheck`, `test`, and `build` when applicable).
 2. **Commit & push immediately:** Stage files explicitly with Conventional Commits referencing `Refs #N` for each completed task, and `git push -u origin <feature-branch>` so verified work never stays stranded locally. `Refs` links only; it NEVER closes an issue and MUST NOT replace `Closes` on the PR.
