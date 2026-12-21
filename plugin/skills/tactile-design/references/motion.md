@@ -2,7 +2,9 @@
 
 The motion principles here follow **Emil Kowalski's** teaching (his course is at [animations.dev](https://animations.dev)). They are paraphrased and applied to this system. The values come from a production dashboard. Where his principle and the product agree, the value is the product's.
 
-**In one line:** decide whether to animate before deciding how; when it moves, it's short, strong ease-out, transform and opacity, exits faster than entrances, and it has a reduced-motion version.
+**In one line:** default to the active UI framework or component library's built-in animations; use the custom motion recipes below **only** when the user explicitly requests custom motion. When custom motion is requested, keep it short, strong ease-out, transform and opacity, exits faster than entrances, and include a reduced-motion version.
+
+> **Framework/library default animations win:** NEVER replace, override, or disable default enter/exit animations on any UI framework or component library (such as dialogs, sheets, drawers, menus, popovers, selects, tooltips, or toasts) unless the user explicitly asks for custom motion.
 
 ## 1. Decision order
 

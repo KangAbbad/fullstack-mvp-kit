@@ -278,6 +278,8 @@ Heights follow from line height plus padding: 36 = 20 + 2 × 8; 38 = 20 + 2 × 9
 
 ## 10. Motion tokens
 
+> **Opt-in only:** Do not add or apply these tokens to override default animations of any UI framework or component library unless the user explicitly requests custom motion.
+
 Full rules in [motion.md](motion.md).
 
 | Token           | Default                         | Role                                                                                                   |

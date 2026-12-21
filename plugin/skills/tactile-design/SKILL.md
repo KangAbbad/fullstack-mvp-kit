@@ -19,7 +19,7 @@ Everything is written as **roles and ratios** ("ink-12", "the -3 tint with its -
 ## Operating posture
 
 - **Smallest change that fixes it.** Move in 2px, one ink step, or 5% of opacity or scale. Don't redesign when a nudge will do.
-- **Reuse before inventing.** Find the recipe the product already uses and match it exactly: its role constants (button, pill, sheet and table class strings) first. Stock library primitives are legacy unless they already carry the recipe. A new component needs a reason.
+- **Reuse before inventing.** Find the recipe the product already uses and match it exactly: its role constants (button, pill, sheet and table class strings) first. Keep stock framework/library primitives and their default animations intact unless the user explicitly requests custom styling or motion. A new component needs a reason.
 - **Remove before adding.** Borders, containers, separators, icons, eyebrows, repeated words. Decoration (gradients, patterns, glows, stripes) nearly always comes back out.
 - **Match the neighbour.** Siblings share height, padding, radius, text size and ink. An unmatched sibling is a bug.
 - **Borrow from the parent.** Tactility is never absolute. A control's fill, edge and drop come from the surface it sits on, so it reads equally pressable on a panel, card, rail, table row, sheet or tint, in both themes.
@@ -40,7 +40,7 @@ Work top to bottom. Each step constrains the next. Most weak UI comes from start
 5. **Surface and layer.** Decide the ground, then raise or sink, taking fill, edge and drop from that ground. Light: raised = white + 1px ring + a crisp 1px drop. Dark: raised = one or two steps lighter + one solid 0.5px outline + a tight black drop. Fields are wells. Overlays are white in light, with a crisp shadow in both themes.
 6. **Type and spacing.** One weight. Hierarchy is a size step plus an ink step (12, 11, 10). 14/20 minimum body and meta floor, 16/24 card and dialog titles, 20/28 section titles. 4px grid: 4–8px inside a control, 12–16px between items, 24–32px between sections.
 7. **Colour roles.** The neutral carries structure. Hue carries meaning only: a status (success, danger, warning, info) or an identity (a category or tier), as the -3 tint with -11 text. Status wins a clash. Hue never ranks importance and fills no button except the final destructive confirm (red-9) and an opted-in accent primary.
-8. **Motion gate.** Should it move at all? The more often it's seen, the less it moves. If it moves: name one purpose, animate transform and opacity, use the strong ease-out, 150–300ms, exits faster than entrances, and ship a reduced-motion version.
+8. **Motion gate (opt-in only).** Default to the active UI framework or component library's built-in animations. NEVER override or replace library animations with custom motion unless the user explicitly asks for custom motion. When custom motion is requested: name one purpose, animate transform and opacity, use the strong ease-out, 150–300ms, exits faster than entrances, and ship a reduced-motion version.
 9. **Phone.** 44pt targets, 15px text floor (fields 16px), 20px gutters, stacked full-width actions, dialogs as sheets, nothing that only shows on hover.
 10. **Review.** Zoom in on both themes. Look for 1px seams, double borders, mismatched radii, wrapped or cropped labels, layout that jumps, and siblings that don't match.
 
@@ -126,6 +126,8 @@ Every part comes from the parent, the surface the thing sits on. The tactile tok
 | Worst-case data | free text truncates past 32ch with a tooltip; figures over 6 digits go compact; missing values are an en dash |
 
 ### Motion
+
+> **Default rule (opt-in only):** Always keep the active UI framework or component library's default animations. Apply the values below ONLY when the user explicitly requests custom motion. Do not override Dialog, Sheet, Drawer, Popover, Menu, Select, Tooltip, or Toast animations by default.
 
 | Item | Default |
 | --- | --- |
