@@ -183,7 +183,7 @@ Always `max-width: 100%` with a 16px backdrop gutter; `max-height: calc(100dvh -
 
 **No × on footer-driven modals.** Cancel, Escape and a backdrop click close them. Only footer-less info popups keep a 22px × at 20px from the top right, ink-10, hovering to an ink-3 fill.
 
-**Backdrop:** black 30% in light, 90% in dark, 2px blur. Modals always dim. A side panel dims only when it's fullscreen. These are the house Modal's values; a library Dialog that drifts (80% dark, no blur, a 300ms sheet) should be brought in line.
+**Backdrop:** black 30% in light, 90% in dark, 2px blur (for custom modals built from scratch). Modals always dim. A side panel dims only when it's fullscreen. For components provided by the active UI framework or component library, keep their default backdrop and animation unless the user explicitly requests custom styling or motion.
 
 **Behaviour**
 
@@ -208,7 +208,7 @@ Always `max-width: 100%` with a 16px backdrop gutter; `max-height: calc(100dvh -
 - 400–480px wide, full height inside the 8px panel float, radius 8 on the inner edge.
 - Same header band, body and footer as a modal.
 - Overlay surface and `--shadow-modal`, z 100. No dim unless it's fullscreen.
-- Enters `translateX(100%)` to 0 in 240ms on `--ease-out`; exits in 200ms. Escape closes it.
+- Enters `translateX(100%)` to 0 in 240ms on `--ease-out`; exits in 200ms (only when building a custom panel or when the user explicitly requests custom motion; otherwise keep the library's default animation). Escape closes it.
 - On a phone it becomes a bottom sheet.
 
 ## 9. Bottom sheets (phone)
@@ -217,7 +217,7 @@ Every dialog becomes a bottom sheet under 768px. Full anatomy and drag physics i
 
 - Full width, 14px top corners, hairline on the top edge only. The sheet is `--surface-top` (white) in light, ink-2 in dark.
 - No header band and no ×. The title becomes a 20/28 section title on the sheet; a white, tactile grab handle above the sheet replaces the ×.
-- Rises in 320ms (the house Modal's value; bring a library Dialog's 300ms in line).
+- Keep the active framework/library's default Sheet/Drawer animation unless the user explicitly requests custom motion (if custom motion is requested, 320ms up / 200ms down is the reference).
 - **Related information joins into one raised card**, like a table: white + `--shadow-button` on the white sheet in light; in dark, ink-3 on the ink-2 sheet with the control's 0.5px outline and black drop; control radius; 0.5px rules between rows; rows at least 48pt.
 - **Buttons never sit inside that card.** They go below it, 12px under, 8px apart, as full-width 44pt secondary buttons. They must look like real buttons.
 
