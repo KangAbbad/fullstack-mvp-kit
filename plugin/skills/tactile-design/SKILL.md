@@ -87,7 +87,7 @@ Every part comes from the parent, the surface the thing sits on. The tactile tok
 | Copy | the icon turns to a tick on the click, before the clipboard answers; reverts, or says "Copy failed", if it refuses; no toast |
 | Destructive | trigger: white with red-11 text; final confirm inside its dialog: solid red-9 with red-contrast text |
 | Heights | 36px desktop, 44px phone; 32 compact, 28 pills, 24 inline, 22 row icons, 20 badges, 18 key chips |
-| Radius | 6px for controls (set to match your icon set; the ladder follows), full for pills and badges |
+| Radius | 4px default floor (`--radius-tactile: max(var(--radius), 0.25rem)`) for tactile controls and surfaces (follows larger active `shadcn` presets automatically while non-tactile elements stay on `--radius`); `full` for pills and badges when opting into pill styling |
 | Padding | 12–14px a side; the side with a leading icon is 2px tighter |
 | Press | `scale(.97)`, 150ms; smaller targets squeeze more (.92 at 22px), cards less (.99) |
 | Field | a well: ink-3 fill, no border; focus deepens to ink-4, plus the focus ring for keyboard focus |
