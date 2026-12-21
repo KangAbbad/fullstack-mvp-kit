@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.0-beta.2...v0.2.1-beta.2) (2026-12-21)
+
+
+### Features
+
+* **hooks:** enforce per-process GH_TOKEN scoping on mutating gh commands ([#300](https://github.com/KangAbbad/fullstack-mvp-kit/issues/300)) ([efc6674](https://github.com/KangAbbad/fullstack-mvp-kit/commit/efc66740cae8ac0684c0cea9c64b010121bc5b60)), refs [#299](https://github.com/KangAbbad/fullstack-mvp-kit/issues/299)
+
 ## [0.2.0-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.1.30-beta.2...v0.2.0-beta.2) (2026-12-12)
 
 
