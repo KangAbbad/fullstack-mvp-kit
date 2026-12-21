@@ -40,7 +40,7 @@ See [`plugin/README.md`](./plugin/README.md) for update commands, pinning releas
 
 ### Hooks (`plugin/hooks.json`)
 
-- `safety-guard` (`PreToolUse` on `run_command`): Blocks bulk `git add`, `git commit --no-verify`, direct pushes to `main` when `staging` exists, wrong PR bases, `gh auth switch`, unprofiled mutating `wrangler` commands, grouped `Closes #1, #2` syntax, and `sleep` polling loops.
+- `safety-guard` (`PreToolUse` on `run_command`): Blocks bulk `git add`, `git commit --no-verify`, direct pushes to `main` when `staging` exists, wrong PR bases, `gh auth switch`, unscoped mutating `gh` commands targeting a GitHub repo without per-process `GH_TOKEN`, unprofiled mutating `wrangler` commands, grouped `Closes #1, #2` syntax, and `sleep` polling loops.
 - `edit-guard` (`PreToolUse` on `edit_file|write_file`): Blocks unsafe edits (client-exposed Supabase keys, `service_role` in app code, clickable `<div>`/`<span>`, unsplit enum migrations, copy slop, bare `zod` imports, `antd`, `suppressHydrationWarning`, repository barrel files, and sub-14px `text-xs`) and requests confirmation on high-risk schema, auth, and deployment files.
 - `swarm-guard` (`PreToolUse` on `swarm_wait|swarm`): Blocks `swarm_wait` polling and exhausted quota pools, and requests confirmation before spawning Tier 1 flagship models.
 - `stop-guard` (`Stop`): Prompts for a User Acceptance Checklist after UI edits and ADR review after core architecture edits.
