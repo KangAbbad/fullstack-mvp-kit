@@ -315,7 +315,7 @@
       "falsePositiveRate": 0,
       "passRate": 1
     },
-    "swarm-tier3-approval": {
+    "swarm-tier1-approval": {
       "total": 1,
       "passed": 1,
       "failed": 0,

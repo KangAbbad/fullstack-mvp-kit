@@ -1,14 +1,58 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildEvalPrompt, EVAL_RESPONSE_SCHEMA, SKILL_EVAL_CASES } from '../evals/skill-cases.mjs'
+import { isTier1FlagshipModel, loadDynamicFlagshipTokens } from '../plugin/hooks/swarm-guard.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const DEFAULT_MODEL = 'gemini-4-hydrogen-low'
 const DEFAULT_EFFORT = 'low'
 const DEFAULT_TIMEOUT = '90s'
+const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const MODEL_ID_RE = /^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i
+
+export function pickDefaultEvalModel(
+  modelsOutput,
+  { guidePath, extraFlagshipTokens } = {},
+) {
+  const tokens = extraFlagshipTokens ?? loadDynamicFlagshipTokens({ guidePath })
+  const tierOptions = { extraFlagshipTokens: tokens }
+  const cleaned = String(modelsOutput ?? '').replace(ANSI_ESCAPE_RE, '')
+  const candidates = []
+
+  for (const rawLine of cleaned.split('\n')) {
+    const segments = rawLine.split('\r').filter((seg) => seg.trim().length > 0)
+    if (segments.length === 0) continue
+    const line = segments[segments.length - 1].trim()
+    const firstToken = line.split(/\s+/)[0] ?? ''
+    if (!MODEL_ID_RE.test(firstToken)) continue
+    if (isTier1FlagshipModel(firstToken, tierOptions)) continue
+    candidates.push(firstToken)
+  }
+
+  return (
+    candidates.find((id) => /-low$/i.test(id)) ??
+    candidates.find((id) => /-medium$/i.test(id)) ??
+    candidates[0] ??
+    null
+  )
+}
+
+export function resolveDefaultModel(agyBin, options = {}) {
+  const envModel = process.env.EVAL_MODEL?.trim()
+  if (envModel) return envModel
+  try {
+    const stdout = execFileSync(agyBin, ['models'], {
+      encoding: 'utf8',
+      timeout: 10000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return pickDefaultEvalModel(stdout, options)
+  } catch {
+    return null
+  }
+}
 
 function printHelp() {
   console.log(`Usage: bun run eval:skills [options]
@@ -16,7 +60,7 @@ function printHelp() {
 Options:
   --list              List all eval scenarios and exit (0 tokens)
   --case <id>         Run only matching case ID(s) (repeatable or comma-separated)
-  --model <id>        Antigravity model ID (default: ${DEFAULT_MODEL})
+  --model <id>        Antigravity model ID (default: auto-discovered Tier 3 low model via agy models, or active agy default; env: EVAL_MODEL)
   --effort <level>    Reasoning effort: low|medium|high|xhigh|max (default: ${DEFAULT_EFFORT})
   --timeout <dur>     Per-case agy --print timeout (default: ${DEFAULT_TIMEOUT})
   -h, --help          Show this help message
@@ -27,7 +71,7 @@ function parseArgs(argv) {
   const opts = {
     list: false,
     help: false,
-    model: DEFAULT_MODEL,
+    model: null,
     effort: DEFAULT_EFFORT,
     timeout: DEFAULT_TIMEOUT,
     cases: [],
@@ -94,30 +138,27 @@ function runSingleCase(agyBin, evalCase, opts) {
 
   try {
     const prompt = buildEvalPrompt(evalCase, ROOT)
-    const stdout = execFileSync(
-      agyBin,
-      [
-        '--print',
-        prompt,
-        '--model',
-        opts.model,
-        '--effort',
-        opts.effort,
-        '--sandbox',
-        '--disable-slash-commands',
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(EVAL_RESPONSE_SCHEMA),
-        '--print-timeout',
-        opts.timeout,
-      ],
-      {
-        cwd: workDir,
-        encoding: 'utf8',
-        maxBuffer: 10 * 1024 * 1024,
-      },
+    const args = ['--print', prompt]
+    if (opts.model && opts.model.trim().length > 0) {
+      args.push('--model', opts.model.trim())
+    }
+    args.push(
+      '--effort',
+      opts.effort,
+      '--sandbox',
+      '--disable-slash-commands',
+      '--output-format',
+      'json',
+      '--json-schema',
+      JSON.stringify(EVAL_RESPONSE_SCHEMA),
+      '--print-timeout',
+      opts.timeout,
     )
+    const stdout = execFileSync(agyBin, args, {
+      cwd: workDir,
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    })
 
     const envelope = parseEnvelope(stdout)
     conversationId = envelope.conversation_id ?? null
@@ -192,8 +233,11 @@ function main() {
   }
 
   const agyBin = resolveAgyBin()
+  if (!opts.model) {
+    opts.model = resolveDefaultModel(agyBin)
+  }
   console.log(
-    `Running ${selected.length} skill eval(s) with model=${opts.model}, effort=${opts.effort}...\n`,
+    `Running ${selected.length} skill eval(s) with model=${opts.model ?? '(active agy default)'}, effort=${opts.effort}...\n`,
   )
 
   const results = []
@@ -239,4 +283,15 @@ function main() {
   }
 }
 
-main()
+function isMainModule() {
+  if (!process.argv[1]) return false
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href
+  }
+}
+
+if (isMainModule()) {
+  main()
+}
