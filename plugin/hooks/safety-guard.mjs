@@ -185,7 +185,113 @@ function optValue(words, long, short) {
   return undefined
 }
 
-function checkSegment({ cleaned, words }, cwd) {
+function getOriginRepo(cwd) {
+  if (!cwd) return null
+  try {
+    const raw = execSync('git remote get-url origin', {
+      cwd,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    }).trim()
+    return parseRepoSlug(raw)
+  } catch {
+    return null
+  }
+}
+
+function parseRepoSlug(value) {
+  if (!value) return null
+  const trimmed = value.trim()
+  // Direct owner/repo shorthand
+  const shortMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/)
+  if (shortMatch) {
+    return {
+      owner: shortMatch[1],
+      repo: shortMatch[2],
+      slug: `${shortMatch[1]}/${shortMatch[2]}`,
+    }
+  }
+  // SSH or HTTPS GitHub URL (supports host aliases like github.com-<acct> or github-<acct>)
+  const urlMatch = trimmed.match(
+    /^(?:https?:\/\/|ssh:\/\/git@|git@)github(?:[.-][A-Za-z0-9_.-]+)?[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i,
+  )
+  if (urlMatch) {
+    return {
+      owner: urlMatch[1],
+      repo: urlMatch[2],
+      slug: `${urlMatch[1]}/${urlMatch[2]}`,
+    }
+  }
+  return null
+}
+
+function isMutatingGhCommand(cleaned, words) {
+  if (
+    /\bgh\s+(?:pr\s+(?:create|edit|close|reopen|merge|comment|review|ready)|issue\s+(?:create|edit|close|reopen|comment|delete|transfer|pin|unpin)|release\s+(?:create|edit|delete|upload|delete-asset)|label\s+(?:create|edit|delete|clone)|secret\s+(?:set|delete)|variable\s+(?:set|delete)|repo\s+(?:edit|delete|rename|archive|unarchive)|project\s+(?:create|edit|delete|link|unlink|item-add|item-edit|item-delete))\b/.test(
+      cleaned,
+    )
+  ) {
+    return true
+  }
+  if (/\bgh\s+api\b/.test(cleaned)) {
+    const method = (optValue(words, '--method', '-X') ?? '').toUpperCase()
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return true
+    if (
+      words.some(
+        (w) =>
+          w === '-f' ||
+          w === '-F' ||
+          w === '--field' ||
+          w === '--raw-field' ||
+          w === '--input' ||
+          w.startsWith('--field=') ||
+          w.startsWith('--raw-field=') ||
+          w.startsWith('--input='),
+      )
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function hasScopedGhToken(words, exportedGhToken) {
+  if (exportedGhToken) return true
+  const ghIdx = words.findIndex((w) => w === 'gh' || w.endsWith('/gh'))
+  if (ghIdx === -1) return false
+  for (let i = 0; i < ghIdx; i++) {
+    if (/^(?:GH_TOKEN|GH_AUTH_TOKEN)=.+/.test(words[i])) return true
+  }
+  return false
+}
+
+function resolveInlineGhToken(words, cwd) {
+  const ghIdx = words.findIndex((w) => w === 'gh' || w.endsWith('/gh'))
+  if (ghIdx === -1) return undefined
+  for (let i = 0; i < ghIdx; i++) {
+    const m = words[i].match(/^(?:GH_TOKEN|GH_AUTH_TOKEN)=(.+)$/)
+    if (!m) continue
+    const raw = m[1]
+    const subMatch = raw.match(/\$\(\s*gh\s+auth\s+token\b([^)]*)\)/)
+    if (subMatch) {
+      const subArgs = subMatch[1].trim().split(/\s+/).filter(Boolean)
+      try {
+        return execFileSync('gh', ['auth', 'token', ...subArgs], {
+          cwd,
+          stdio: ['ignore', 'pipe', 'ignore'],
+          encoding: 'utf8',
+          timeout: 5000,
+        }).trim()
+      } catch {
+        return undefined
+      }
+    }
+    if (!raw.startsWith('$')) return raw
+  }
+  return undefined
+}
+
+function checkSegment({ cleaned, words }, cwd, exportedGhToken = false) {
   // 1. Block bulk git add (-A, --all, or bare ".")
   if (new RegExp(`${G}add\\b.*(\\s+-A\\b|\\s+--all\\b|\\s+\\.${END})`).test(cleaned)) {
     return {
@@ -324,9 +430,12 @@ function checkSegment({ cleaned, words }, cwd) {
         try {
           const args = ['pr', 'view', selector, '--json', 'headRefName,baseRefName']
           if (repo) args.push('--repo', repo)
+          const inlineToken = resolveInlineGhToken(words, cwd)
+          const env = inlineToken ? { ...process.env, GH_TOKEN: inlineToken } : process.env
           const info = JSON.parse(
             execFileSync('gh', args, {
               cwd,
+              env,
               stdio: ['ignore', 'pipe', 'ignore'],
               encoding: 'utf8',
               timeout: 15000,
@@ -358,6 +467,18 @@ function checkSegment({ cleaned, words }, cwd) {
       decision: 'deny',
       reason:
         'Blocked by safety-guard hook: `gh auth switch` mutates global state and races across concurrent workspaces. Use a per-process token instead: `GH_TOKEN="$(gh auth token -h github.com -u <owner>)" gh ...`.',
+    }
+  }
+
+  // 7b. Require per-process GH_TOKEN scoping on mutating gh commands targeting a GitHub repo
+  if (isMutatingGhCommand(cleaned, words)) {
+    const repoFlag = optValue(words, '--repo', '-R')
+    const targetRepo = parseRepoSlug(repoFlag) ?? getOriginRepo(cwd)
+    if (targetRepo && !hasScopedGhToken(words, exportedGhToken)) {
+      return {
+        decision: 'deny',
+        reason: `Blocked by safety-guard hook: mutating \`gh\` command for \`${targetRepo.slug}\` must be scoped per process. Check logged-in accounts with \`gh auth status\`, then run: \`GH_TOKEN="$(gh auth token -h github.com -u ${targetRepo.owner})" gh ...\` (for Organization repos, pass a logged-in member account instead of \`${targetRepo.owner}\`).`,
+      }
     }
   }
 
@@ -411,8 +532,21 @@ function checkCommand(commandLine, cwd) {
   }
 
   let ask = null
+  let effectiveCwd = cwd
+  let exportedGhToken = false
   for (const seg of segments) {
-    const r = checkSegment(seg, cwd)
+    if (seg.words[0] === 'cd' && seg.words[1] && !seg.words[1].startsWith('-')) {
+      effectiveCwd = resolve(effectiveCwd, seg.words[1])
+      continue
+    }
+    if (
+      seg.words[0] === 'export' &&
+      seg.words.slice(1).some((w) => /^(?:GH_TOKEN|GH_AUTH_TOKEN)=.+/.test(w))
+    ) {
+      exportedGhToken = true
+      continue
+    }
+    const r = checkSegment(seg, effectiveCwd, exportedGhToken)
     if (r?.decision === 'deny') return r
     if (r && !ask) ask = r
   }

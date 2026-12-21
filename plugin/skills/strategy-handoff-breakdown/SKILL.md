@@ -122,7 +122,10 @@ Before starting implementation (`/swarm` or manual execution), guide the user to
    handoff folder is created, immediately commit it and push to `staging`, and in
    parallel create all GitHub Issues (labels, milestone, assignee, project). Ask
    the user only when `origin` or `gh` is missing, or the target branch is not
-   `staging`.
+   `staging`. Check the `origin` owner and `gh auth status` first, and scope
+   every mutating `gh` command per process with
+   `GH_TOKEN="$(gh auth token -h github.com -u <owner>)"` (for Organization
+   repos, pass a logged-in member account; never run `gh auth switch`).
    - **Auto-sync:** when task content is revised, update the matching issue
      (`gh issue edit`). When tasks are added, create new issues
      (`gh issue create`). When tasks are removed, close their issues

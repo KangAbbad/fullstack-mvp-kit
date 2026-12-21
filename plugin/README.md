@@ -57,6 +57,7 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
   - `gh pr create` targeting `main` from branches other than `staging` or `release-please--*`
   - `gh pr merge ... --delete-branch` on `staging` (targeting `main` or merging `staging` into `main`)
   - `gh auth switch` (use per-process `GH_TOKEN` instead)
+  - Unscoped mutating `gh` commands targeting a GitHub repo (`origin` or `--repo/-R`) without per-process `GH_TOKEN` / `GH_AUTH_TOKEN`
   - Unprofiled mutating `wrangler` commands (allows `--profile <name>` and `--dry-run`)
   - Grouped PR issue-closing syntax (`Closes #1, #2` instead of separate `Closes #N` keywords) and shell `sleep` polling loops (`while ... sleep`)
 - **Edit guard (`PreToolUse` on `edit_file|write_file`, `hooks/edit-guard.mjs`):** Blocks unsafe file edits (`VITE_`-prefixed Supabase keys in `apps/web/` or env files, `service_role` in `apps/api/src/` or `apps/web/src/`, `<div onClick>` / `<span onClick>` in `apps/web/src/*.tsx`, `ALTER TYPE ... ADD VALUE` + `CREATE TABLE|POLICY` without `COMMIT;` in `apps/api/drizzle/*.sql`, Product-Facing Copy slop, bare `zod` imports, `antd` imports, `suppressHydrationWarning`, barrel `repositories/index.ts`, and sub-14px `text-xs` classes) and triggers `force_ask` confirmation on High Expected Pain paths (`apps/api/drizzle/*.sql`, `db/schema.ts`, `db/rls.ts`, `middleware/auth.ts`, `wrangler.jsonc`).
