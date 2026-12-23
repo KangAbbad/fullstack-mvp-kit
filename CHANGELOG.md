@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.1-beta.2...v0.2.2-beta.2) (2026-12-23)
+
+
+### Features
+
+* **swarm:** add self-invalidating live model cache for dynamic tier routing ([#304](https://github.com/KangAbbad/fullstack-mvp-kit/issues/304)) ([7b2bca8](https://github.com/KangAbbad/fullstack-mvp-kit/commit/7b2bca88c075dd8fa6d436834ffb7ca9e690885c)), refs [#303](https://github.com/KangAbbad/fullstack-mvp-kit/issues/303)
+* **swarm:** promote dynamic live model cache to main ([0361429](https://github.com/KangAbbad/fullstack-mvp-kit/commit/03614292d79a10697ba455964945761e34c1c384))
+
 ## [0.2.1-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.0-beta.2...v0.2.1-beta.2) (2026-12-21)
 
 
