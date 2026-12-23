@@ -1,6 +1,6 @@
 {
   "name": "fullstack-mvp-kit",
-  "version": "0.2.1-beta.2",
+  "version": "0.2.2-beta.2",
   "description": "Standalone Antigravity engineering consistency kit for greenfield projects: always-on delivery rules, deterministic safety hooks, design/API/data/docs skills, and quota-aware /swarm orchestration.",
   "type": "module",
   "files": [
