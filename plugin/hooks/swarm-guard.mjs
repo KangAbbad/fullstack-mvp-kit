@@ -11,6 +11,10 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runAgyUsage } from "../scripts/check-swarm-quota.mjs";
+import {
+  DEFAULT_CACHE_FILE as DEFAULT_MODEL_CACHE_FILE,
+  readModelCache,
+} from "../scripts/check-swarm-models.mjs";
 
 const DEFAULT_MODEL_GUIDE_PATH = join(
   homedir(),
@@ -132,6 +136,26 @@ export function loadDynamicFlagshipTokens({
   }
 }
 
+export function loadModelFlagshipTokens({
+  modelCacheFile = DEFAULT_MODEL_CACHE_FILE,
+  guidePath,
+  includeCache = guidePath === undefined,
+} = {}) {
+  const merged = new Set(loadDynamicFlagshipTokens({ guidePath }));
+  if (includeCache) {
+    const modelCache = readModelCache(modelCacheFile);
+    const cachedTokens = modelCache?.parsed?.flagshipTokens;
+    if (Array.isArray(cachedTokens)) {
+      for (const token of cachedTokens) {
+        if (typeof token === "string" && token.length >= 2) {
+          merged.add(token.toLowerCase());
+        }
+      }
+    }
+  }
+  return [...merged];
+}
+
 function readStdinJson() {
   try {
     const raw = readFileSync(0, "utf8").trim();
@@ -174,7 +198,7 @@ function isHeavyModelForMonitor(model, options) {
 export function evaluateSwarmCall(
   toolName,
   args,
-  { quotaSummary, guidePath, extraFlagshipTokens } = {},
+  { quotaSummary, guidePath, modelCacheFile, extraFlagshipTokens } = {},
 ) {
   if (toolName === "swarm_wait") {
     return {
@@ -202,7 +226,12 @@ export function evaluateSwarmCall(
   }
 
   const flagshipTokens =
-    extraFlagshipTokens ?? loadDynamicFlagshipTokens({ guidePath });
+    extraFlagshipTokens ??
+    loadModelFlagshipTokens({
+      modelCacheFile,
+      guidePath,
+      includeCache: modelCacheFile !== undefined || guidePath === undefined,
+    });
   const tierOptions = { extraFlagshipTokens: flagshipTokens };
 
   if (isMonitorWorker(args?.name) && isHeavyModelForMonitor(model, tierOptions)) {
