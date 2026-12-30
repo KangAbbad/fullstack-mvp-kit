@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.2-beta.2...v0.2.3-beta.2) (2026-12-30)
+
+
+### Features
+
+* add deterministic browser-auth-guard hook for /browser ([#309](https://github.com/KangAbbad/fullstack-mvp-kit/issues/309)) ([93cef79](https://github.com/KangAbbad/fullstack-mvp-kit/commit/93cef79da52ce082e343cc4996371b1b06ee345a)), refs [#308](https://github.com/KangAbbad/fullstack-mvp-kit/issues/308)
+
 ## [0.2.2-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.1-beta.2...v0.2.2-beta.2) (2026-12-23)
 
 
