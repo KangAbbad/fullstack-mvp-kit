@@ -1,0 +1,341 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import {
+  classifyBrowserRequest,
+  getStateFilePath,
+  handlePreInvocation,
+  handlePreToolUse,
+  isRepoEnvSearchToolCall,
+  readState,
+} from "../hooks/browser-auth-guard.mjs";
+
+const HOOK_SCRIPT = resolve(import.meta.dirname, "../hooks/browser-auth-guard.mjs");
+
+function runHookCli(payload) {
+  const stdout = execFileSync(process.execPath, [HOOK_SCRIPT], {
+    input: JSON.stringify(payload),
+    encoding: "utf8",
+  });
+  return JSON.parse(stdout.trim());
+}
+
+describe("browser-auth-guard", () => {
+  let tempDir;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "browser-auth-guard-test-"));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  describe("classifyBrowserRequest", () => {
+    it("returns no_auth_signal when prompt has no auth keywords", () => {
+      const result = classifyBrowserRequest(
+        "/browser buka http://localhost:5173 dan cek tampilan landing page",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "no_auth_signal");
+      assert.equal(result.needsAuth, false);
+    });
+
+    it("classifies localhost login requests as app_local", () => {
+      const result = classifyBrowserRequest(
+        "/browser login ke http://localhost:3000/admin dan cek dashboard",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+    });
+
+    it("classifies workspace-configured domain login as app_local", () => {
+      writeFileSync(
+        join(tempDir, "wrangler.jsonc"),
+        JSON.stringify({ routes: [{ pattern: "app.myproject.id/*" }] }),
+        "utf8",
+      );
+      const result = classifyBrowserRequest(
+        "/browser masuk ke https://app.myproject.id/dashboard",
+        { cwd: tempDir },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+    });
+
+    it("classifies external domain login requests as external_platform", () => {
+      const result = classifyBrowserRequest(
+        "/browser login ke https://github.com/settings/tokens",
+        { workspaceHosts: ["app.myproject.id"] },
+      );
+      assert.equal(result.classification, "external_platform");
+      assert.equal(result.needsAuth, true);
+      assert.deepEqual(result.externalHosts, ["github.com"]);
+    });
+
+    it("ignores code filenames when detecting external hosts", () => {
+      const result = classifyBrowserRequest(
+        "/browser uji login di fitur auth.ts dan dashboard.tsx",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+      assert.deepEqual(result.externalHosts, []);
+    });
+  });
+
+  describe("isRepoEnvSearchToolCall", () => {
+    it("recognizes read_file on env and seed files", () => {
+      assert.equal(
+        isRepoEnvSearchToolCall("read_file", { Path: "/repo/.env.local" }),
+        true,
+      );
+      assert.equal(
+        isRepoEnvSearchToolCall("read_file", { Path: "/repo/apps/api/.dev.vars" }),
+        true,
+      );
+      assert.equal(
+        isRepoEnvSearchToolCall("read_file", { Path: "/repo/src/db/seed.ts" }),
+        true,
+      );
+      assert.equal(
+        isRepoEnvSearchToolCall("read_file", { Path: "/repo/README.md" }),
+        false,
+      );
+    });
+
+    it("recognizes run_command searching env or seed credentials", () => {
+      assert.equal(
+        isRepoEnvSearchToolCall("run_command", {
+          CommandLine: "rg TEST_EMAIL .env*",
+        }),
+        true,
+      );
+      assert.equal(
+        isRepoEnvSearchToolCall("run_command", {
+          CommandLine: "ls -la .env* apps/web/.env*",
+        }),
+        true,
+      );
+      assert.equal(
+        isRepoEnvSearchToolCall("run_command", { CommandLine: "git status" }),
+        false,
+      );
+    });
+  });
+
+  describe("PreInvocation + PreToolUse state machine", () => {
+    it("allows non-auth /browser request immediately without injecting steps", () => {
+      const lastUserInput = "/browser cek layout http://localhost:5173";
+      const pre = handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-1",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+      assert.deepEqual(pre, {});
+
+      const gate = handlePreToolUse({
+        conversationId: "conv-1",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: "Open http://localhost:5173" },
+        },
+      });
+      assert.equal(gate.decision, "allow");
+    });
+
+    it("blocks app_local /browser until agent autonomously searches repo env, without leaking env filenames", () => {
+      const lastUserInput = "/browser uji login di http://localhost:5173/admin";
+      const pre = handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-2",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      assert.equal(pre.injectSteps?.length, 1);
+      const msg = pre.injectSteps[0].systemMessage.systemMessage;
+      assert.match(msg, /Autonomously search the repository first/i);
+      assert.doesNotMatch(msg, /\.env\b/i);
+      assert.doesNotMatch(msg, /TEST_EMAIL|TEST_PASSWORD/i);
+
+      // First attempt to invoke browser directly is denied
+      const denied = handlePreToolUse({
+        conversationId: "conv-2",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: "Log in to admin dashboard" },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /Autonomously search the repository first/i);
+
+      // Agent searches repo autonomously
+      const searchAllow = handlePreToolUse({
+        conversationId: "conv-2",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: "grep -i test .env.local" },
+        },
+      });
+      assert.equal(searchAllow.decision, "allow");
+
+      // Now invoke_subagent(browser) is allowed
+      const allowed = handlePreToolUse({
+        conversationId: "conv-2",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: "Log in to admin dashboard" },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("blocks external_platform /browser until ask_question is called", () => {
+      const lastUserInput =
+        "/browser masuk ke https://supabase.com/dashboard dan cek tabel";
+      const pre = handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-3",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+      assert.equal(pre.injectSteps?.length, 1);
+      assert.match(
+        pre.injectSteps[0].systemMessage.systemMessage,
+        /ask_question/i,
+      );
+
+      // Even if agent searches repo env, external platform still requires ask_question
+      handlePreToolUse({
+        conversationId: "conv-3",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "read_file",
+          args: { Path: "/repo/.env" },
+        },
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-3",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open supabase.com dashboard and log in",
+          },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /external platform/i);
+
+      // Agent asks user via ask_question
+      const askAllow = handlePreToolUse({
+        conversationId: "conv-3",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "ask_question",
+          args: { questions: [] },
+        },
+      });
+      assert.equal(askAllow.decision, "allow");
+
+      // Now invoke_subagent(browser) is allowed
+      const allowed = handlePreToolUse({
+        conversationId: "conv-3",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open supabase.com dashboard and log in",
+          },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("clears stale state on a non-/browser turn and skips invocationNum > 0", () => {
+      const stateFile = getStateFilePath(tempDir);
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-4",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "/browser login https://github.com",
+      });
+      assert.ok(readState(stateFile));
+
+      // Follow-up invocation in same turn keeps state untouched
+      handlePreInvocation({
+        invocationNum: 1,
+        conversationId: "conv-4",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "/browser login https://github.com",
+      });
+      assert.ok(readState(stateFile));
+
+      // New turn without /browser clears state
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-4",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "tolong rapikan fungsi helper ini",
+      });
+      assert.equal(readState(stateFile), null);
+    });
+
+    it("does not affect non-browser subagents", () => {
+      const result = handlePreToolUse({
+        conversationId: "conv-5",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "/browser login https://github.com",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "research", Prompt: "Search repo" },
+        },
+      });
+      assert.equal(result.decision, "allow");
+    });
+
+    it("works end-to-end over CLI stdin/stdout JSON contract", () => {
+      const pre = runHookCli({
+        hookEventName: "PreInvocation",
+        invocationNum: 0,
+        conversationId: "conv-cli",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "/browser login ke https://stripe.com/dashboard",
+      });
+      assert.equal(pre.injectSteps?.length, 1);
+
+      const denied = runHookCli({
+        hookEventName: "PreToolUse",
+        conversationId: "conv-cli",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "/browser login ke https://stripe.com/dashboard",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: "Login to stripe.com" },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+    });
+  });
+});
