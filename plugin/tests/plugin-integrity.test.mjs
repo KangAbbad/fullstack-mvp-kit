@@ -115,6 +115,11 @@ describe("hooks.json integrity", () => {
       ["safety-guard", "run_command", "./hooks/safety-guard.mjs"],
       ["edit-guard", "edit_file|write_file", "./hooks/edit-guard.mjs"],
       ["swarm-guard", "swarm_wait|swarm", "./hooks/swarm-guard.mjs"],
+      [
+        "browser-auth-guard",
+        "invoke_subagent|ask_question|read_file|run_command",
+        "./hooks/browser-auth-guard.mjs",
+      ],
     ]) {
       assert.ok(hooksConfig[guardName], `${guardName} entry must exist`);
       const preToolUse = hooksConfig[guardName].PreToolUse;
