@@ -41,6 +41,27 @@
       }
     ]
   },
+  "browser-auth-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/browser-auth-guard.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|ask_question|read_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/browser-auth-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "stop-guard": {
     "Stop": [
       {
