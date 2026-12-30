@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.3-beta.2...v0.2.4-beta.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* always require autonomous repo env audit on app_local /browser calls ([#313](https://github.com/KangAbbad/fullstack-mvp-kit/issues/313)) ([4f58893](https://github.com/KangAbbad/fullstack-mvp-kit/commit/4f5889352c775d3def5c8a85be8382e71fba886b)), refs [#312](https://github.com/KangAbbad/fullstack-mvp-kit/issues/312)
+
 ## [0.2.3-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.2-beta.2...v0.2.3-beta.2) (2026-12-30)
 
 
