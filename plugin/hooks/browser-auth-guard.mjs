@@ -199,14 +199,7 @@ export function classifyBrowserRequest(
   text,
   { cwd, workspacePaths = [], workspaceHosts } = {},
 ) {
-  if (!hasAuthSignal(text)) {
-    return {
-      classification: "no_auth_signal",
-      needsAuth: false,
-      externalHosts: [],
-    };
-  }
-
+  const authDetected = hasAuthSignal(text);
   const knownHosts =
     workspaceHosts ?? collectWorkspaceHosts(cwd, workspacePaths);
   const hosts = extractHosts(text);
@@ -215,6 +208,13 @@ export function classifyBrowserRequest(
   );
 
   if (externalHosts.length > 0) {
+    if (!authDetected) {
+      return {
+        classification: "no_auth_signal",
+        needsAuth: false,
+        externalHosts: [],
+      };
+    }
     return {
       classification: "external_platform",
       needsAuth: true,
@@ -292,17 +292,21 @@ export function handlePreInvocation(payload, options = {}) {
     };
   }
 
-  return {
-    injectSteps: [
-      {
-        systemMessage: {
-          systemMessage:
-            '[browser-auth-guard] This /browser request targets the app under development and requires credentials or login. Autonomously search the repository first for testing credentials (using read_file or run_command). invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user.',
+  if (analysis.classification === "app_local") {
+    return {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage:
+              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user.',
+          },
         },
-      },
-    ],
-    terminationBehavior: "",
-  };
+      ],
+      terminationBehavior: "",
+    };
+  }
+
+  return {};
 }
 
 export function handlePreToolUse(payload, options = {}) {
@@ -347,9 +351,12 @@ export function handlePreToolUse(payload, options = {}) {
   let effective = activeState;
   if (!effective) {
     // Fallback when invoked without a matching PreInvocation state (e.g. unit call or follow-up prompt).
-    const combinedText = `${lastUserInput}\n${String(args?.Prompt ?? args?.prompt ?? "")}`;
+    const promptText = String(args?.Prompt ?? args?.prompt ?? "");
+    const combinedText = `${lastUserInput}\n${promptText}`;
     const shouldInspect =
-      hasBrowserSlashCommand(lastUserInput) || hasAuthSignal(args?.Prompt ?? "");
+      hasBrowserSlashCommand(lastUserInput) ||
+      hasAuthSignal(promptText) ||
+      extractHosts(promptText).some(isLocalHost);
     if (!shouldInspect) return { decision: "allow" };
 
     const analysis = classifyBrowserRequest(combinedText, {

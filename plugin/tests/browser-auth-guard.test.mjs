@@ -35,13 +35,22 @@ describe("browser-auth-guard", () => {
   });
 
   describe("classifyBrowserRequest", () => {
-    it("returns no_auth_signal when prompt has no auth keywords", () => {
+    it("returns no_auth_signal only for external public sites without auth keywords", () => {
       const result = classifyBrowserRequest(
-        "/browser buka http://localhost:5173 dan cek tampilan landing page",
+        "/browser buka https://developer.mozilla.org dan baca dokumentasi",
         { workspaceHosts: [] },
       );
       assert.equal(result.classification, "no_auth_signal");
       assert.equal(result.needsAuth, false);
+    });
+
+    it("classifies app_local /browser requests without auth keywords as requiring env audit", () => {
+      const result = classifyBrowserRequest(
+        "/browser uji perubahan Drawer di http://localhost:3760/deliveries",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
     });
 
     it("classifies localhost login requests as app_local", () => {
@@ -129,8 +138,8 @@ describe("browser-auth-guard", () => {
   });
 
   describe("PreInvocation + PreToolUse state machine", () => {
-    it("allows non-auth /browser request immediately without injecting steps", () => {
-      const lastUserInput = "/browser cek layout http://localhost:5173";
+    it("allows public external non-auth /browser request immediately without injecting steps", () => {
+      const lastUserInput = "/browser baca docs di https://example.com/guide";
       const pre = handlePreInvocation({
         invocationNum: 0,
         conversationId: "conv-1",
@@ -145,10 +154,64 @@ describe("browser-auth-guard", () => {
         lastUserInput,
         toolCall: {
           name: "invoke_subagent",
-          args: { TypeName: "browser", Prompt: "Open http://localhost:5173" },
+          args: { TypeName: "browser", Prompt: "Open https://example.com/guide" },
         },
       });
       assert.equal(gate.decision, "allow");
+    });
+
+    it("blocks localhost /browser QA on routes like /deliveries even without explicit login keyword until repo env audit", () => {
+      const lastUserInput =
+        "/browser uji perubahan Drawer di http://localhost:3760/deliveries";
+      const pre = handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-1b",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+      assert.equal(pre.injectSteps?.length, 1);
+      assert.match(
+        pre.injectSteps[0].systemMessage.systemMessage,
+        /Autonomously audit the repository first/i,
+      );
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-1b",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open http://localhost:3760/deliveries and test Drawer",
+          },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+
+      handlePreToolUse({
+        conversationId: "conv-1b",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "read_file",
+          args: { Path: "/repo/.env.local" },
+        },
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-1b",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open http://localhost:3760/deliveries and test Drawer",
+          },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
     });
 
     it("blocks app_local /browser until agent autonomously searches repo env, without leaking env filenames", () => {
@@ -162,7 +225,7 @@ describe("browser-auth-guard", () => {
 
       assert.equal(pre.injectSteps?.length, 1);
       const msg = pre.injectSteps[0].systemMessage.systemMessage;
-      assert.match(msg, /Autonomously search the repository first/i);
+      assert.match(msg, /Autonomously audit the repository first/i);
       assert.doesNotMatch(msg, /\.env\b/i);
       assert.doesNotMatch(msg, /TEST_EMAIL|TEST_PASSWORD/i);
 
