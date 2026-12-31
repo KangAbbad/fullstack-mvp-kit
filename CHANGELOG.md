@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.5-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.4-beta.2...v0.2.5-beta.2) (2026-12-31)
+
+
+### Features
+
+* **browser-auth-guard:** forbid external browsers and enforce built-in browser only ([#323](https://github.com/KangAbbad/fullstack-mvp-kit/issues/323)) ([28a90b7](https://github.com/KangAbbad/fullstack-mvp-kit/commit/28a90b7bea18cf1765242c105ea8f22af5b59446)), refs [#322](https://github.com/KangAbbad/fullstack-mvp-kit/issues/322)
+* **mcp:** add Fullstack MVP Kit Setup Wizard MCP App and plugin-data secret store ([#329](https://github.com/KangAbbad/fullstack-mvp-kit/issues/329)) ([d04b987](https://github.com/KangAbbad/fullstack-mvp-kit/commit/d04b987aa68179789525e6d6c18e01daa4795a65)), refs [#328](https://github.com/KangAbbad/fullstack-mvp-kit/issues/328)
+* **policy:** close remaining 3 registry gaps and ratchet maxGaps to 0 ([#327](https://github.com/KangAbbad/fullstack-mvp-kit/issues/327)) ([76867ad](https://github.com/KangAbbad/fullstack-mvp-kit/commit/76867ad319be8665678124e45c6d3438fd128289)), refs [#326](https://github.com/KangAbbad/fullstack-mvp-kit/issues/326)
+* **policy:** enforce strangler-ratchet, sealed verifier, mutation proof, and Jev shadow ([#325](https://github.com/KangAbbad/fullstack-mvp-kit/issues/325)) ([70af0bd](https://github.com/KangAbbad/fullstack-mvp-kit/commit/70af0bdbc4ec2205ab41b7dada5bfedaf52a4016)), refs [#324](https://github.com/KangAbbad/fullstack-mvp-kit/issues/324)
+* **stop-guard:** enforce CI watch, merge, and cleanup for staging PRs ([#321](https://github.com/KangAbbad/fullstack-mvp-kit/issues/321)) ([14b281c](https://github.com/KangAbbad/fullstack-mvp-kit/commit/14b281c2a228219cd6b0abf98d25745ec37efb4b)), refs [#320](https://github.com/KangAbbad/fullstack-mvp-kit/issues/320)
+
+
+### Bug Fixes
+
+* **browser-auth-guard:** persist fallback state and reclassify external prompt hosts ([#317](https://github.com/KangAbbad/fullstack-mvp-kit/issues/317)) ([0b1c5e6](https://github.com/KangAbbad/fullstack-mvp-kit/commit/0b1c5e6b64e9ab5d055cf62613dc0bab5f007707)), refs [#316](https://github.com/KangAbbad/fullstack-mvp-kit/issues/316)
+* **mcp:** resolve Node under GUI PATH and fix symlink startup in setup-server ([#331](https://github.com/KangAbbad/fullstack-mvp-kit/issues/331)) ([67e92cc](https://github.com/KangAbbad/fullstack-mvp-kit/commit/67e92cce510a6e908a95ccc50f2cbc02f9e58652)), refs [#330](https://github.com/KangAbbad/fullstack-mvp-kit/issues/330)
+
 ## [0.2.4-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.3-beta.2...v0.2.4-beta.2) (2026-12-30)
 
 
