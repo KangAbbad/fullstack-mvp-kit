@@ -165,7 +165,7 @@ function stripLeadingEnvAssignments(segment) {
   let rest = String(segment ?? "").trim();
   while (rest) {
     const match = rest.match(
-      /^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"])*"|'[^']*'|[^\s;|&]+)\s+/,
+      /^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;|&]+)\s+/,
     );
     if (!match) break;
     rest = rest.slice(match[0].length);
