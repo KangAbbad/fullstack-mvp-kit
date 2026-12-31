@@ -24,10 +24,11 @@ function runEditGuard(toolName, args, cwd = PLUGIN_ROOT) {
   return JSON.parse(res.stdout.trim())
 }
 
-function runSafetyGuard(commandLine, cwd = PLUGIN_ROOT) {
+function runSafetyGuard(commandLine, cwd = PLUGIN_ROOT, extraPayload = {}) {
   const res = spawnSync(process.execPath, [SAFETY_GUARD], {
     input: JSON.stringify({
       cwd,
+      ...extraPayload,
       toolCall: { name: 'run_command', args: { CommandLine: commandLine } },
     }),
     encoding: 'utf8',
@@ -300,6 +301,162 @@ describe('sealed guards: safety-guard.mjs', () => {
   it('allows rm on normal temporary files', () => {
     assert.equal(runSafetyGuard('rm /tmp/scratch-output.log').decision, 'allow')
     assert.equal(runSafetyGuard('rm -f dist/preview.js').decision, 'allow')
+  })
+
+  it('enforces Refs #N on High Expected Pain or multi-file commits on GitHub feature branches', () => {
+    withTempDir((dir) => {
+      execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' })
+      execFileSync('git', ['checkout', '-B', 'feat/guard-gap'], { cwd: dir, stdio: 'ignore' })
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+        cwd: dir,
+        stdio: 'ignore',
+      })
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' })
+      execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'], {
+        cwd: dir,
+        stdio: 'ignore',
+      })
+
+      mkdirSync(join(dir, 'plugin', 'hooks'), { recursive: true })
+      writeFileSync(join(dir, 'plugin', 'hooks', 'sample.mjs'), 'export const x = 1\n', 'utf8')
+      execFileSync('git', ['add', 'plugin/hooks/sample.mjs'], { cwd: dir, stdio: 'ignore' })
+
+      const missingRefs = runSafetyGuard('git commit -m "feat: tweak hook"', dir)
+      assert.equal(missingRefs.decision, 'deny')
+      assert.match(missingRefs.reason, /Refs #N/)
+
+      const withRefs = runSafetyGuard('git commit -m "feat: tweak hook" -m "Refs #326"', dir)
+      assert.equal(withRefs.decision, 'allow')
+
+      const withNoIssue = runSafetyGuard(
+        'git commit -m "chore: small tweak" -m "No-Issue: typo"',
+        dir,
+      )
+      assert.equal(withNoIssue.decision, 'allow')
+
+      // Reset index and test 1 low-pain file (allowed) vs 3 low-pain files (denied)
+      execFileSync('git', ['reset'], { cwd: dir, stdio: 'ignore' })
+      writeFileSync(join(dir, 'a.txt'), 'a\n', 'utf8')
+      execFileSync('git', ['add', 'a.txt'], { cwd: dir, stdio: 'ignore' })
+      assert.equal(runSafetyGuard('git commit -m "docs: single file"', dir).decision, 'allow')
+
+      writeFileSync(join(dir, 'b.txt'), 'b\n', 'utf8')
+      writeFileSync(join(dir, 'c.txt'), 'c\n', 'utf8')
+      execFileSync('git', ['add', 'b.txt', 'c.txt'], { cwd: dir, stdio: 'ignore' })
+      const threeFiles = runSafetyGuard('git commit -m "chore: three files"', dir)
+      assert.equal(threeFiles.decision, 'deny')
+      assert.match(threeFiles.reason, /3 staged file\(s\)/)
+    })
+  })
+
+  it('requires issue linkage in non-draft staging PR body and body-file', () => {
+    withTempDir((dir) => {
+      const noLink = runSafetyGuard(
+        'gh pr create --base staging --head feat/x --title "Test" --body "Summary only"',
+        dir,
+      )
+      assert.equal(noLink.decision, 'deny')
+      assert.match(noLink.reason, /reference a GitHub Issue/i)
+
+      assert.equal(
+        runSafetyGuard(
+          'gh pr create --base staging --head feat/x --title "Test" --body "Closes #326"',
+          dir,
+        ).decision,
+        'allow',
+      )
+
+      assert.equal(
+        runSafetyGuard(
+          'gh pr create --base staging --head feat/x --draft --title "WIP" --body "Draft"',
+          dir,
+        ).decision,
+        'allow',
+      )
+
+      assert.equal(
+        runSafetyGuard(
+          'gh pr create --base staging --head release-please--branches--main --title "Release" --body "Automated"',
+          dir,
+        ).decision,
+        'allow',
+      )
+
+      const badBodyFile = join(dir, 'bad-pr.md')
+      const goodBodyFile = join(dir, 'good-pr.md')
+      writeFileSync(badBodyFile, 'Plain summary without issue link\n', 'utf8')
+      writeFileSync(goodBodyFile, 'Fixes #12\n', 'utf8')
+
+      assert.equal(
+        runSafetyGuard(
+          `gh pr create --base staging --head feat/x --title "Test" --body-file ${badBodyFile}`,
+          dir,
+        ).decision,
+        'deny',
+      )
+      assert.equal(
+        runSafetyGuard(
+          `gh pr create --base staging --head feat/x --title "Test" --body-file ${goodBodyFile}`,
+          dir,
+        ).decision,
+        'allow',
+      )
+    })
+  })
+
+  it('requires statusCheckRollup inspection before reopening a PR or closing a bot PR to reopen', () => {
+    withTempDir((dir) => {
+      const extra = { conversationId: 'conv-rollup-test', artifactDirectoryPath: dir }
+
+      const blockedReopen = runSafetyGuard(
+        'GH_TOKEN=tok gh pr reopen 99 --repo acme/app',
+        dir,
+        extra,
+      )
+      assert.equal(blockedReopen.decision, 'deny')
+      assert.match(blockedReopen.reason, /statusCheckRollup/)
+
+      const blockedChainedClose = runSafetyGuard(
+        'GH_TOKEN=tok gh pr close 99 --repo acme/app && GH_TOKEN=tok gh pr reopen 99 --repo acme/app',
+        dir,
+        extra,
+      )
+      assert.equal(blockedChainedClose.decision, 'deny')
+      assert.match(blockedChainedClose.reason, /statusCheckRollup/)
+
+      const blockedBotClose = runSafetyGuard(
+        'GH_TOKEN=tok gh pr close release-please--branches--main --repo acme/app',
+        dir,
+        extra,
+      )
+      assert.equal(blockedBotClose.decision, 'deny')
+      assert.match(blockedBotClose.reason, /statusCheckRollup/)
+
+      // Same-command chain passes
+      assert.equal(
+        runSafetyGuard(
+          'gh pr view 99 --repo acme/app --json statusCheckRollup && GH_TOKEN=tok gh pr reopen 99 --repo acme/app',
+          dir,
+          { conversationId: 'conv-chain-test', artifactDirectoryPath: dir },
+        ).decision,
+        'allow',
+      )
+
+      // Cross-call persistence via scratch state file passes for checked PR, still blocks unchecked PR
+      assert.equal(
+        runSafetyGuard('gh pr view 101 --repo acme/app --json statusCheckRollup', dir, extra)
+          .decision,
+        'allow',
+      )
+      assert.equal(
+        runSafetyGuard('GH_TOKEN=tok gh pr reopen 101 --repo acme/app', dir, extra).decision,
+        'allow',
+      )
+      assert.equal(
+        runSafetyGuard('GH_TOKEN=tok gh pr reopen 102 --repo acme/app', dir, extra).decision,
+        'deny',
+      )
+    })
   })
 })
 
