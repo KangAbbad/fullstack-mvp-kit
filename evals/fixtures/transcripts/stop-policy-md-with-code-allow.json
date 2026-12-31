@@ -1,0 +1,48 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-policy-md-with-code-allow",
+  "rule": "policy-anti-md-only-ratchet",
+  "description": "Allow stop when imperative policy prose is added together with a registry update and an executable enforcer change",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "plugin/rules/AGENTS.md": "# Agents\n\n- Prefer small diffs.\n",
+      "plugin/policy/rules-registry.json": {
+        "rules": []
+      },
+      "plugin/hooks/safety-guard.mjs": "// guard v1\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/policy-change",
+    "gitModifiedFiles": {
+      "plugin/rules/AGENTS.md": "# Agents\n\n- Prefer small diffs.\n- Agents MUST never ship unreviewed prose rules.\n",
+      "plugin/policy/rules-registry.json": {
+        "rules": [
+          {
+            "id": "new-rule",
+            "status": "enforced"
+          }
+        ]
+      },
+      "plugin/hooks/safety-guard.mjs": "// guard v2\n"
+    },
+    "transcriptEntries": [
+      {
+        "role": "assistant",
+        "content": "Added the new policy rule, registered it, and wired the enforcer."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

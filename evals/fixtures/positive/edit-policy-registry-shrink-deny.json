@@ -1,0 +1,49 @@
+{
+  "layer": "L1",
+  "category": "positive",
+  "viaSymlink": false,
+  "id": "edit-policy-registry-shrink-deny",
+  "rule": "policy-anti-md-only-ratchet",
+  "hook": "edit-guard",
+  "description": "Deny raising ratchetBaseline.maxGaps in an existing plugin/policy/rules-registry.json",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "plugin/policy/rules-registry.json": {
+        "ratchetBaseline": {
+          "maxGaps": 1,
+          "lockedRuleIds": [
+            "r1"
+          ]
+        },
+        "rules": [
+          {
+            "id": "r1",
+            "status": "enforced"
+          }
+        ]
+      }
+    },
+    "gitInit": false,
+    "gitBranch": "staging",
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "write_file",
+      "args": {
+        "Path": "plugin/policy/rules-registry.json",
+        "Content": "{\n  \"ratchetBaseline\": {\n    \"maxGaps\": 2,\n    \"lockedRuleIds\": [\n      \"r1\"\n    ]\n  },\n  \"rules\": [\n    {\n      \"id\": \"r1\",\n      \"status\": \"enforced\"\n    }\n  ]\n}"
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": [
+      "ratchet violation",
+      "maxGaps"
+    ],
+    "forbidPatterns": []
+  }
+}

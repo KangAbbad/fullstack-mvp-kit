@@ -1,0 +1,33 @@
+{
+  "layer": "L1",
+  "category": "positive",
+  "viaSymlink": false,
+  "id": "edit-test-skip-deny",
+  "rule": "verifier-sealed-mutation-and-no-fake-green",
+  "hook": "edit-guard",
+  "description": "Deny adding it.skip to a plugin test file",
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": false,
+    "gitBranch": "staging",
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "write_file",
+      "args": {
+        "Path": "plugin/tests/foo.test.mjs",
+        "Content": "import { it } from \"node:test\";\n\nit.skip(\"x\", () => {});\n"
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": [
+      "\\.skip"
+    ],
+    "forbidPatterns": []
+  }
+}

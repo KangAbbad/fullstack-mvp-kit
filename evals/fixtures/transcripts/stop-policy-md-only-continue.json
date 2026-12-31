@@ -1,0 +1,37 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-policy-md-only-continue",
+  "rule": "policy-anti-md-only-ratchet",
+  "description": "Continue when imperative MUST/NEVER prose is added to plugin/rules/AGENTS.md without registry or enforcer changes",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "plugin/rules/AGENTS.md": "# Agents\n\n- Prefer small diffs.\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/policy-change",
+    "gitModifiedFiles": {
+      "plugin/rules/AGENTS.md": "# Agents\n\n- Prefer small diffs.\n- Agents MUST never ship unreviewed prose rules.\n"
+    },
+    "transcriptEntries": [
+      {
+        "role": "assistant",
+        "content": "Added a new policy rule to the plugin rules."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": [
+      "Anti-MD-Only"
+    ],
+    "forbidPatterns": []
+  }
+}
