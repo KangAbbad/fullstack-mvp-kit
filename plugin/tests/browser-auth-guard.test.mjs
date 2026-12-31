@@ -627,9 +627,79 @@ describe("browser-auth-guard", () => {
   });
 
   describe("built-in browser only enforcement", () => {
-    it("blocks chrome-devtools and other external browser MCP servers unconditionally", () => {
+    it("applies 3-tier default-deny policy to chrome-devtools MCP and denies other external browser MCPs", () => {
+      // Tier A: read-only diagnostics allowed
+      for (const tool of [
+        "performance_start_trace",
+        "performance_stop_trace",
+        "performance_analyze_insight",
+        "take_heapsnapshot",
+        "lighthouse_audit",
+        "get_console_message",
+        "list_console_messages",
+        "get_css_styles",
+        "list_pages",
+        "take_snapshot",
+        "take_screenshot",
+      ]) {
+        const res = handlePreToolUse({
+          conversationId: "conv-mcp-a",
+          artifactDirectoryPath: tempDir,
+          lastUserInput: "audit LCP",
+          toolCall: {
+            name: "call_mcp_tool",
+            args: { ServerName: "chrome-devtools", ToolName: tool },
+          },
+        });
+        assert.equal(res.decision, "allow", `Expected Tier A allow for ${tool}`);
+      }
+
+      // Tier B: secret-adjacent / runtime inspection requires force_ask
+      for (const tool of [
+        "list_network_requests",
+        "get_network_request",
+        "select_page",
+        "set_logpoints",
+        "emulate",
+      ]) {
+        const res = handlePreToolUse({
+          conversationId: "conv-mcp-b",
+          artifactDirectoryPath: tempDir,
+          lastUserInput: "inspect network",
+          toolCall: {
+            name: "call_mcp_tool",
+            args: { ServerName: "chrome-devtools", ToolName: tool },
+          },
+        });
+        assert.equal(res.decision, "force_ask", `Expected Tier B force_ask for ${tool}`);
+        assert.match(res.reason, /Tier B/i);
+      }
+
+      // Tier C and unknown future tools: denied (fail-closed)
+      for (const tool of [
+        "navigate_page",
+        "new_page",
+        "click",
+        "fill",
+        "evaluate_script",
+        "upload_file",
+        "brand_new_future_tool",
+        "",
+      ]) {
+        const res = handlePreToolUse({
+          conversationId: "conv-mcp-c",
+          artifactDirectoryPath: tempDir,
+          lastUserInput: "cek halaman http://localhost:3000",
+          toolCall: {
+            name: "call_mcp_tool",
+            args: { ServerName: "chrome-devtools", ToolName: tool },
+          },
+        });
+        assert.equal(res.decision, "deny", `Expected Tier C deny for ${tool}`);
+        assert.match(res.reason, /Tier C/i);
+      }
+
       for (const serverName of [
-        "chrome-devtools",
         "playwright",
         "puppeteer",
         "selenium-mcp",

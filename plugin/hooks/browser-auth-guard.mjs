@@ -28,6 +28,59 @@ const ENV_SEARCH_CMD_TARGET_RE =
 const EXTERNAL_BROWSER_MCP_RE =
   /^(?:chrome-devtools|playwright|puppeteer|selenium|browser-use|browserbase)(?:[-_]|$)/i;
 
+const CHROME_DEVTOOLS_MCP_RE = /^chrome-devtools(?:[-_]|$)/i;
+
+// Tier A: strictly read-only passive diagnostics (default-deny outside this list).
+export const CHROME_DEVTOOLS_READONLY_ALLOW = new Set([
+  "performance_start_trace",
+  "performance_stop_trace",
+  "performance_analyze_insight",
+  "performance_analyze_custom_track",
+  "take_heapsnapshot",
+  "lighthouse_audit",
+  "get_console_message",
+  "list_console_messages",
+  "get_css_styles",
+  "get_devtools_comments",
+  "list_pages",
+  "take_snapshot",
+  "take_screenshot",
+]);
+
+// Tier B: secret-adjacent or runtime-instrumentation tools require explicit user approval.
+export const CHROME_DEVTOOLS_APPROVAL_TOOLS = new Set([
+  "list_network_requests",
+  "get_network_request",
+  "select_page",
+  "open_devtools",
+  "reveal_in_devtools",
+  "emulate",
+  "resize_page",
+  "screencast_start",
+  "screencast_stop",
+  "set_logpoints",
+  "resolve_devtools_comment",
+]);
+
+export function classifyChromeDevtoolsTool(toolName) {
+  const normalized = String(toolName ?? "").trim().toLowerCase();
+  if (CHROME_DEVTOOLS_READONLY_ALLOW.has(normalized)) {
+    return { decision: "allow", tier: "A" };
+  }
+  if (CHROME_DEVTOOLS_APPROVAL_TOOLS.has(normalized)) {
+    return {
+      decision: "force_ask",
+      tier: "B",
+      reason: `Approval required for chrome-devtools tool "${normalized}" (Tier B: may expose headers/cookies or change runtime inspection state). Confirm before running.`,
+    };
+  }
+  return {
+    decision: "deny",
+    tier: "C",
+    reason: `Blocked by browser-auth-guard hook: chrome-devtools tool "${normalized || "(unknown)"}" is denied (Tier C / fail-closed default-deny). Use invoke_subagent(TypeName="browser") for navigation, interaction, or page scripting.`,
+  };
+}
+
 const EXTERNAL_BROWSER_AUTOMATION_BIN_RE =
   /^(?:.*\/)?(?:playwright|playwright-cli|puppeteer|chromedriver|geckodriver|selenium-server|selenium-standalone)(?:\.(?:cmd|exe|bat))?$/i;
 
@@ -302,6 +355,16 @@ export function detectExternalBrowserToolCall(toolName, args) {
     const serverName = String(
       args.ServerName ?? args.serverName ?? "",
     ).trim();
+    if (serverName && CHROME_DEVTOOLS_MCP_RE.test(serverName)) {
+      const mcpTool = String(args.ToolName ?? args.toolName ?? "").trim();
+      const policy = classifyChromeDevtoolsTool(mcpTool);
+      if (policy.decision === "allow") return null;
+      return {
+        label: `MCP server "${serverName}" tool "${mcpTool || "(unknown)"}"`,
+        decision: policy.decision,
+        reason: policy.reason,
+      };
+    }
     if (serverName && EXTERNAL_BROWSER_MCP_RE.test(serverName)) {
       return `MCP server "${serverName}"`;
     }
@@ -444,6 +507,12 @@ export function handlePreToolUse(payload, options = {}) {
 
   const externalBrowserMatch = detectExternalBrowserToolCall(toolName, args);
   if (externalBrowserMatch) {
+    if (typeof externalBrowserMatch === "object") {
+      return {
+        decision: externalBrowserMatch.decision,
+        reason: externalBrowserMatch.reason,
+      };
+    }
     return {
       decision: "deny",
       reason: `Blocked by browser-auth-guard hook: external browser usage (${externalBrowserMatch}) is strictly forbidden for any reason. Use only the built-in browser via invoke_subagent(TypeName="browser").`,
