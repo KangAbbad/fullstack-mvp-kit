@@ -1,0 +1,24 @@
+{
+  "id": "edit-custom-motion-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "ui-motion-gate",
+  "description": "Block custom animation library import in apps/web/src/",
+  "hook": "edit-guard",
+  "viaSymlink": false,
+  "setup": { "files": {}, "gitInit": false },
+  "payload": {
+    "toolCall": {
+      "name": "write_file",
+      "args": {
+        "Path": "apps/web/src/components/Box.tsx",
+        "Content": "import { motion } from 'framer-motion'\nexport const Box = () => <motion.div />\n"
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["motion gate"],
+    "forbidPatterns": []
+  }
+}

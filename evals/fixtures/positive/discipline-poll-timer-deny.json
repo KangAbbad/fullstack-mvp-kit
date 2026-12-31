@@ -1,0 +1,23 @@
+{
+  "id": "discipline-poll-timer-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "delegation-no-poll-loops-or-timers",
+  "description": "Block one-shot schedule timer used to poll worker status",
+  "hook": "discipline-guard",
+  "viaSymlink": false,
+  "setup": { "files": {}, "gitInit": false },
+  "payload": {
+    "conversationId": "fx-poll-1",
+    "lastUserInput": "wait",
+    "toolCall": {
+      "name": "schedule",
+      "args": { "DurationSeconds": 30, "Prompt": "check status of background task" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["polling timer"],
+    "forbidPatterns": []
+  }
+}

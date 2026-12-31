@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-31T05:06:17.676Z",
-  "total": 44,
-  "passed": 44,
+  "updatedAt": "2026-12-31T06:21:51.568Z",
+  "total": 55,
+  "passed": 55,
   "failed": 0,
-  "tp": 28,
+  "tp": 39,
   "fp": 0,
   "fn": 0,
   "tn": 16,
@@ -13,10 +13,10 @@
   "passRate": 1,
   "byLayer": {
     "L1": {
-      "total": 35,
-      "passed": 35,
+      "total": 46,
+      "passed": 46,
       "failed": 0,
-      "tp": 24,
+      "tp": 35,
       "fp": 0,
       "fn": 0,
       "tn": 11,
@@ -67,10 +67,10 @@
       "passRate": 1
     },
     "positive": {
-      "total": 21,
-      "passed": 21,
+      "total": 32,
+      "passed": 32,
       "failed": 0,
-      "tp": 21,
+      "tp": 32,
       "fp": 0,
       "fn": 0,
       "tn": 0,
@@ -94,6 +94,58 @@
     }
   },
   "byRule": {
+    "adr-read-before-edit": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "ask-question-recommended-tag": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "commit-conventional-format": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "delegation-no-poll-loops-or-timers": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
     "edit-high-expected-pain": {
       "total": 1,
       "passed": 1,
@@ -185,6 +237,32 @@
       "falsePositiveRate": 0,
       "passRate": 1
     },
+    "policy-md-8kb-hard-cap": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "release-block-manual-bump": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
     "safety-no-bulk-git-add": {
       "total": 3,
       "passed": 3,
@@ -237,6 +315,19 @@
       "falsePositiveRate": 0,
       "passRate": 1
     },
+    "secrets-no-plaintext-write": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
     "stop-continuation-bypass": {
       "total": 1,
       "passed": 1,
@@ -271,6 +362,19 @@
       "fp": 0,
       "fn": 0,
       "tn": 1,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "swarm-auto-trigger-threshold": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
       "precision": 1,
       "recall": 1,
       "falsePositiveRate": 0,
@@ -315,6 +419,19 @@
       "falsePositiveRate": 0,
       "passRate": 1
     },
+    "swarm-preflight-read-and-quota": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
     "swarm-quota-pool-available": {
       "total": 1,
       "passed": 1,
@@ -342,6 +459,32 @@
       "passRate": 1
     },
     "swarm-tier1-approval": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "ui-motion-gate": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0,
+      "passRate": 1
+    },
+    "ui-no-sparkle-icon": {
       "total": 1,
       "passed": 1,
       "failed": 0,

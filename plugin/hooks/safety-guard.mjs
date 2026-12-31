@@ -296,6 +296,27 @@ const HIGH_PAIN_STAGED_RE =
   /(?:^|\/)(?:apps\/api\/drizzle\/.*\.sql$|apps\/api\/src\/db\/(?:schema|rls)\.ts$|apps\/api\/src\/middleware\/auth\.ts$|apps\/(?:api|web)\/wrangler\.jsonc$|plugin\/hooks\/|plugin\/policy\/|\.github\/workflows\/)/i
 const ISSUE_LINK_RE = /\b(?:Refs|Closes|Fixes|Resolves)\s+#\d+\b|\bNo-Issue:\s*\S+/i
 const BOT_PR_BRANCH_RE = /^(?:release-please--|chore\/sync-main-to-staging$)/
+const CONVENTIONAL_COMMIT_RE =
+  /^(?:feat|fix|perf|refactor|chore|docs|test|build|ci)(?:\([^)]+\))?!?: .+/
+const MERGE_COMMIT_RE = /^Merge\b/i
+
+function getBranchRefIssues(dir) {
+  if (!dir) return []
+  try {
+    const out = execSync('git log staging..HEAD --format=%B', {
+      cwd: dir,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    })
+    const nums = new Set()
+    for (const m of out.matchAll(/\bRefs\s+#(\d+)\b/gi)) {
+      nums.add(m[1])
+    }
+    return [...nums]
+  } catch {
+    return []
+  }
+}
 
 function getStagedFiles(cwd) {
   if (!cwd) return []
@@ -642,7 +663,7 @@ function checkSegment(
     }
   }
 
-  // 12. Require Refs #N on High Expected Pain or multi-file feature commits in GitHub repos
+  // 12. Require Conventional Commit prefix & Refs #N on High Expected Pain or multi-file commits
   if (new RegExp(`${G}commit${END}`).test(cleaned)) {
     const dir = gitTargetDir(words, cwd)
     const originRepo = getOriginRepo(dir)
@@ -650,6 +671,15 @@ function checkSegment(
     const isProtectedOrBotBranch =
       !branch || branch === 'main' || branch === 'staging' || BOT_PR_BRANCH_RE.test(branch)
     const commitMsgs = collectCommitMessages(words)
+    if (commitMsgs.length > 0) {
+      const subject = commitMsgs[0].trim()
+      if (!MERGE_COMMIT_RE.test(subject) && !CONVENTIONAL_COMMIT_RE.test(subject)) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by safety-guard hook: commit subject "${subject}" must follow Conventional Commits (for example \`feat: ...\`, \`fix(scope): ...\`, \`chore: ...\`, \`docs: ...\`, \`test: ...\`).`,
+        }
+      }
+    }
     if (originRepo && !isProtectedOrBotBranch && commitMsgs.length > 0) {
       const fullMsg = commitMsgs.join('\n')
       if (!ISSUE_LINK_RE.test(fullMsg)) {
@@ -665,7 +695,7 @@ function checkSegment(
     }
   }
 
-  // 13. Require issue linkage in non-draft staging PR body/body-file when provided
+  // 13. Require issue linkage and Refs #N -> Closes #N parity in non-draft staging PR body
   if (/\bgh\s+pr\s+create\b/.test(cleaned)) {
     const base = optValue(words, '--base', '-B')
     const isDraft = words.some((w) => w === '--draft' || w === '-d')
@@ -692,6 +722,18 @@ function checkSegment(
           decision: 'deny',
           reason:
             'Blocked by safety-guard hook: non-draft PR to `staging` must reference a GitHub Issue (`Closes #N`, `Fixes #N`, `Resolves #N`, or `Refs #N`) in its body (or include `No-Issue: <reason>` for explicit Low Expected Pain).',
+        }
+      }
+      if (bodyText !== null) {
+        const refIssues = getBranchRefIssues(cwd)
+        const missingCloses = refIssues.filter(
+          (num) => !new RegExp(`\\b(?:Closes|Fixes|Resolves)\\s+#${num}\\b`, 'i').test(bodyText),
+        )
+        if (missingCloses.length > 0) {
+          return {
+            decision: 'deny',
+            reason: `Blocked by safety-guard hook: PR body must include a separate \`Closes #N\` line for every issue referenced by commits on this branch (missing: ${missingCloses.map((n) => `#${n}`).join(', ')}).`,
+          }
         }
       }
     }

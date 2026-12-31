@@ -62,12 +62,33 @@
       }
     ]
   },
+  "discipline-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/discipline-guard.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "read_file|run_command|edit_file|write_file|ask_question|schedule|read_board|manage_subagents|manage_task|swarm",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/discipline-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "stop-guard": {
     "Stop": [
       {
         "type": "command",
         "command": "node ./hooks/stop-guard.mjs",
-        "timeout": 5
+        "timeout": 8
       }
     ]
   },

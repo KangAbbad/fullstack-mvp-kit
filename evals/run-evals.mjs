@@ -18,6 +18,7 @@ const VALID_HOOKS = new Set([
   "edit-guard",
   "safety-guard",
   "stop-guard",
+  "discipline-guard",
 ]);
 const POSITIVE_DECISIONS = new Set(["deny", "force_ask", "continue"]);
 const VALID_DECISIONS = new Set([...POSITIVE_DECISIONS, "allow"]);

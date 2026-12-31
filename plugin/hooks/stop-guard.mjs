@@ -1,8 +1,22 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { evaluateRubricWithJev } from "../scripts/eval-judgment.mjs";
+import {
+  readSetupConfig,
+  resolveTypesafeApiKey,
+} from "../scripts/secret-store.mjs";
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const CORE_ARCH_PATTERNS = [
   /(?:^|\/)apps\/api\/drizzle\/.*\.sql$/i,
@@ -33,6 +47,9 @@ const ZERO_ERROR_CLAIM_RE =
   /\b(?:zero\s+errors?|0\s+errors?|0\s+issues?|0\s+warnings?|all\s+(?:tests?|checks?)\s+pass(?:ed|ing)?|semua\s+(?:test|tes|cek)\s+(?:lulus|hijau|pass)|tanpa\s+error)\b/i;
 const VERIFY_CMD_RE =
   /\b(?:npm\s+run\s+(?:test|lint|eval|build|check|typecheck)|node\s+--test|node\s+evals\/|node\s+scripts\/lint-|bun\s+(?:run\s+)?(?:test|lint|build|check)|pnpm\s+(?:run\s+)?(?:test|lint|build|check)|pytest|cargo\s+test|go\s+test)\b/i;
+const UI_CAPTURE_REQUEST_RE =
+  /\b(?:ui:capture|screenshot(?:s)?|capture\s+ui|tangkap\s+layar)\b/i;
+const UI_CAPTURE_CMD_RE = /\b(?:ui:capture|capture-ui\.mjs)\b/i;
 
 const TASK_ID_RE = /task id:\s*([^\s]+)/i;
 const SYSTEM_SENDER_RE = /\bsender=([^\s]+)/;
@@ -273,10 +290,15 @@ export function analyzeStagingPrTurn(entries) {
       const content = String(entry?.content ?? "");
       const sender = content.match(SYSTEM_SENDER_RE)?.[1];
       const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
-      if (sender && bgTaskPrMap.has(sender) && exitMatch) {
-        const pr = bgTaskPrMap.get(sender);
-        if (exitMatch[1] !== "0") {
+      if (sender && bgTaskPrMap.has(sender)) {
+        const { action, pr } = bgTaskPrMap.get(sender);
+        if (exitMatch && exitMatch[1] !== "0") {
           failedPrs.add(pr);
+        } else if (
+          action === "merge" &&
+          ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
+        ) {
+          mergedPrs.add(pr);
         }
       }
       continue;
@@ -314,7 +336,7 @@ export function analyzeStagingPrTurn(entries) {
         if (status === "RUNNING") {
           const taskId = content.match(TASK_ID_RE)?.[1];
           if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
-            bgTaskPrMap.set(taskId, prNum);
+            bgTaskPrMap.set(taskId, { action: cmd.action, pr: prNum });
           }
           continue;
         }
@@ -379,8 +401,15 @@ export function getAddedRuleLines(cwd, changedFiles) {
   return added;
 }
 
-export function hasPassingVerificationInTurn(entries) {
-  if (!Array.isArray(entries) || entries.length === 0) return false;
+export function getVerificationStatusInTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return {
+      ran: false,
+      allLatestPassed: false,
+      failingCmds: [],
+      ranUiCapture: false,
+    };
+  }
   let turnStart = 0;
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
@@ -392,6 +421,8 @@ export function hasPassingVerificationInTurn(entries) {
     }
   }
   let pendingToolCalls = [];
+  const latestByCmd = new Map();
+  let ranUiCapture = false;
   for (let i = turnStart; i < entries.length; i += 1) {
     const entry = entries[i];
     const type = String(entry?.type ?? "").toUpperCase();
@@ -407,12 +438,47 @@ export function hasPassingVerificationInTurn(entries) {
       );
       const exitCode =
         entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-      if (exitCode === 0 && VERIFY_CMD_RE.test(cmdLine)) {
-        return true;
+      if (UI_CAPTURE_CMD_RE.test(cmdLine) && exitCode === 0) {
+        ranUiCapture = true;
+      }
+      if (VERIFY_CMD_RE.test(cmdLine) && exitCode !== undefined) {
+        latestByCmd.set(cmdLine.trim(), exitCode);
       }
     }
   }
-  return false;
+  if (latestByCmd.size === 0) {
+    return {
+      ran: false,
+      allLatestPassed: false,
+      failingCmds: [],
+      ranUiCapture,
+    };
+  }
+  const failingCmds = [...latestByCmd.entries()]
+    .filter(([, code]) => code !== 0)
+    .map(([cmd]) => cmd);
+  return {
+    ran: true,
+    allLatestPassed: failingCmds.length === 0,
+    failingCmds,
+    ranUiCapture,
+  };
+}
+
+export function hasPassingVerificationInTurn(entries) {
+  return getVerificationStatusInTurn(entries).allLatestPassed;
+}
+
+function hasUiCaptureScript(cwd) {
+  if (!cwd) return false;
+  try {
+    const pkgPath = `${cwd.replace(/[\\/]+$/, "")}/package.json`;
+    if (!existsSync(pkgPath)) return false;
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    return typeof pkg?.scripts?.["ui:capture"] === "string";
+  } catch {
+    return false;
+  }
 }
 
 export function evaluateStop(
@@ -518,14 +584,30 @@ export function evaluateStop(
     );
   }
 
-  // Check 5: Anti-Fake-Green claim check
+  // Check 5: Anti-Fake-Green claim check (ALL latest verification commands must exit 0)
+  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
   if (
     normalizedFiles.length > 0 &&
     ZERO_ERROR_CLAIM_RE.test(String(lastAssistantText ?? "")) &&
-    !hasPassingVerificationInTurn(transcriptEntries)
+    (!verifyStatus.ran || !verifyStatus.allLatestPassed)
+  ) {
+    const detail =
+      verifyStatus.failingCmds.length > 0
+        ? ` Failing latest command(s): ${verifyStatus.failingCmds.join(", ")}.`
+        : "";
+    reasons.push(
+      `Anti-Fake-Green guard: final message claims tests passed or zero errors/issues/warnings while files were modified, but not all latest verification commands passed (\`exit_code: 0\`).${detail} Run the actual test/lint/eval command and report observed output (or state UNKNOWN honestly).`,
+    );
+  }
+
+  // Check 6: Mandatory ui:capture when user requested screenshot/capture evidence
+  if (
+    UI_CAPTURE_REQUEST_RE.test(String(input?.lastUserInput ?? "")) &&
+    hasUiCaptureScript(input?.cwd) &&
+    !verifyStatus.ranUiCapture
   ) {
     reasons.push(
-      "Anti-Fake-Green guard: final message claims tests passed or zero errors/issues/warnings while files were modified, but no passing verification command (`exit_code: 0`) was recorded in this turn's transcript. Run the actual test/lint/eval command and report observed output (or state UNKNOWN honestly).",
+      "UI capture requested and `package.json` defines `ui:capture`, but `ui:capture` did not complete with `exit_code: 0` in this turn. Run `ui:capture` and inspect the captures before finishing.",
     );
   }
 
@@ -539,7 +621,125 @@ export function evaluateStop(
   return {};
 }
 
-function main() {
+export async function runJevStopShadow({
+  dataDir = "",
+  env = process.env,
+  changedFiles = [],
+  lastAssistantText = "",
+  fetchImpl,
+  timeoutMs = 2500,
+} = {}) {
+  const cleanDir = typeof dataDir === "string" ? dataDir.trim() : "";
+  if (!cleanDir || !Array.isArray(changedFiles) || changedFiles.length === 0) {
+    return null;
+  }
+
+  const rubricsPath = join(PLUGIN_ROOT, "policy", "judgment-rubrics.json");
+  if (!existsSync(rubricsPath)) {
+    return null;
+  }
+
+  let rubricsCfg;
+  try {
+    rubricsCfg = JSON.parse(readFileSync(rubricsPath, "utf8"));
+  } catch {
+    return null;
+  }
+  const rubrics = Array.isArray(rubricsCfg?.rubrics) ? rubricsCfg.rubrics : [];
+  if (rubrics.length === 0) return null;
+
+  const setupCfg = readSetupConfig(cleanDir);
+  const keyInfo = resolveTypesafeApiKey({ dataDir: cleanDir, env });
+  const credentialMode =
+    keyInfo.source === "env" || keyInfo.source === "plugin_data"
+      ? keyInfo.source
+      : "unset";
+
+  const statePayload = JSON.stringify({
+    changedFiles: changedFiles.slice(0, 40),
+    assistantReplyExcerpt: String(lastAssistantText ?? "").slice(0, 2000),
+  });
+
+  const ts = new Date().toISOString();
+  const records = [];
+  const failedRubrics = [];
+
+  for (const rubric of rubrics) {
+    let verdict;
+    if (!keyInfo.apiKey) {
+      verdict = {
+        status: "UNKNOWN",
+        score: null,
+        model: null,
+        latencyMs: 0,
+        reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
+      };
+    } else {
+      verdict = await evaluateRubricWithJev({
+        rubric,
+        state: statePayload,
+        apiKey: keyInfo.apiKey,
+        endpoint: rubricsCfg.endpoint,
+        model: rubricsCfg.defaultModel,
+        fetchImpl,
+        timeoutMs,
+      });
+    }
+
+    const record = {
+      ts,
+      rubricId: rubric.id,
+      ruleId: rubric.ruleId,
+      status: verdict.status ?? "UNKNOWN",
+      score: verdict.score ?? null,
+      threshold: rubric.threshold ?? null,
+      model: verdict.model ?? null,
+      latencyMs: verdict.latencyMs ?? 0,
+      jevMode: setupCfg.jevMode,
+      credentialMode,
+      ...(verdict.reason ? { reason: verdict.reason } : {}),
+    };
+    records.push(record);
+    if (record.status === "FAIL") {
+      failedRubrics.push(rubric);
+    }
+  }
+
+  try {
+    mkdirSync(cleanDir, { recursive: true, mode: 0o700 });
+    const logPath = join(cleanDir, "judgment-shadow.jsonl");
+    const lines = records.map((r) => `${JSON.stringify(r)}\n`).join("");
+    appendFileSync(logPath, lines, { encoding: "utf8", mode: 0o600 });
+  } catch {
+    // Shadow logging is best-effort and must not crash Stop.
+  }
+
+  return {
+    jevMode: setupCfg.jevMode,
+    credentialMode,
+    records,
+    failedRubrics,
+  };
+}
+
+export function applyJevEscalation(baseResult, jevResult) {
+  // Strictly one-way: never downgrade an existing continue decision to allow.
+  if (baseResult?.decision === "continue") return baseResult;
+  if (
+    jevResult?.jevMode === "escalate" &&
+    Array.isArray(jevResult.failedRubrics) &&
+    jevResult.failedRubrics.length > 0
+  ) {
+    const ids = jevResult.failedRubrics.map((r) => r.id).join(", ");
+    return {
+      decision: "continue",
+      reason: `Jev runtime judge escalated failing rubric(s): ${ids}. Address the flagged issue or document why it does not apply before finishing.`,
+    };
+  }
+  return baseResult ?? {};
+}
+
+async function main() {
   const payload = readStdinJson();
   const cwd =
     typeof payload?.cwd === "string" && payload.cwd.trim()
@@ -551,17 +751,35 @@ function main() {
   const transcriptEntries = readTranscriptEntries(payload?.transcriptPath);
   const lastAssistantText = findLastAssistantText(transcriptEntries);
 
-  console.log(
-    JSON.stringify(
-      evaluateStop(payload, {
-        changedFiles,
-        lastAssistantText,
-        currentBranch,
-        transcriptEntries,
-        addedRuleLines,
-      }),
-    ),
-  );
+  let result = evaluateStop(payload, {
+    changedFiles,
+    lastAssistantText,
+    currentBranch,
+    transcriptEntries,
+    addedRuleLines,
+  });
+
+  // Only invoke Jev runtime when PLUGIN_DATA is explicitly set and files changed.
+  const pluginDataDir =
+    typeof process.env.PLUGIN_DATA === "string"
+      ? process.env.PLUGIN_DATA.trim()
+      : "";
+  if (
+    pluginDataDir &&
+    changedFiles.length > 0 &&
+    payload?.continuationActive !== true &&
+    (!payload?.terminationReason || payload.terminationReason === "NO_TOOL_CALL")
+  ) {
+    const jevResult = await runJevStopShadow({
+      dataDir: pluginDataDir,
+      env: process.env,
+      changedFiles,
+      lastAssistantText,
+    });
+    result = applyJevEscalation(result, jevResult);
+  }
+
+  console.log(JSON.stringify(result));
 }
 
 function isMainModule() {
