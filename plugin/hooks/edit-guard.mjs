@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs'
-import { posix } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute, posix, resolve } from 'node:path'
 
 function readStdinJson() {
   try {
@@ -174,7 +174,220 @@ function checkContentDeny(path, segments) {
   return null
 }
 
-function checkEdit(toolName, args) {
+const POSITIVE_DECISIONS = new Set(['deny', 'force_ask', 'continue'])
+const TEST_SKIP_RE =
+  /\b(?:it|test|describe)\s*\.\s*(?:skip|only|todo)\s*\(|\b(?:xit|xtest|xdescribe|fit|ftest|fdescribe)\s*\(/
+
+function resolveTargetFile(rawPath, cwd) {
+  const cleaned = String(rawPath ?? '').trim()
+  if (!cleaned) return ''
+  if (isAbsolute(cleaned)) return cleaned
+  return cwd ? resolve(cwd, cleaned) : resolve(cleaned)
+}
+
+function simulateEditContent(existingText, args) {
+  let next = existingText
+  const edits = []
+  if (typeof args?.Target === 'string' || typeof args?.target === 'string') {
+    edits.push({
+      target: args.Target ?? args.target,
+      replacement: String(args.Replacement ?? args.replacement ?? ''),
+    })
+  }
+  if (Array.isArray(args?.Edits ?? args?.edits)) {
+    for (const e of args.Edits ?? args.edits) {
+      if (typeof e?.Target === 'string' || typeof e?.target === 'string') {
+        edits.push({
+          target: e.Target ?? e.target,
+          replacement: String(e.Replacement ?? e.replacement ?? ''),
+        })
+      }
+    }
+  }
+  for (const { target, replacement } of edits) {
+    if (!target || !next.includes(target)) continue
+    next = next.split(target).join(replacement)
+  }
+  return next
+}
+
+function checkSealedVerifierDeny(toolName, args, normalizedPath, cwd) {
+  // 1. Sealed evals/baseline.json (must only be updated via evals/run-evals.mjs --update-baseline)
+  if (/(?:^|\/)evals\/baseline\.json$/i.test(normalizedPath)) {
+    return {
+      decision: 'deny',
+      reason:
+        'Blocked by edit-guard hook: `evals/baseline.json` is sealed. Update it only via `node evals/run-evals.mjs --update-baseline` after all checks pass.',
+    }
+  }
+
+  // 2. Zero test skips / .only / .todo in test suites
+  if (/(?:^|\/)(?:plugin\/tests|tests)\/.*\.test\.[cm]?[jt]sx?$/i.test(normalizedPath)) {
+    const segments = extractSegments(toolName, args)
+    for (const segment of segments) {
+      const codeText = stripCommentLines(segment)
+      if (TEST_SKIP_RE.test(codeText)) {
+        return {
+          decision: 'deny',
+          reason:
+            'Blocked by edit-guard hook: never add `.skip`, `.only`, `.todo`, or `xit`/`fit` inside `plugin/tests/` or `tests/`.',
+        }
+      }
+    }
+  }
+
+  // 3. Sealed existing eval fixtures (adding new or tightening existing fixtures is always allowed)
+  if (
+    /(?:^|\/)evals\/fixtures\/(?:positive|negative|adversarial|transcripts)\/[^/]+\.json$/i.test(
+      normalizedPath,
+    )
+  ) {
+    const absPath = resolveTargetFile(args?.Path ?? args?.path, cwd)
+    if (absPath && existsSync(absPath)) {
+      let existingRaw = ''
+      let oldJson
+      try {
+        existingRaw = readFileSync(absPath, 'utf8')
+        oldJson = JSON.parse(existingRaw)
+      } catch {
+        return null
+      }
+
+      const candidateRaw =
+        toolName === 'write_file'
+          ? String(args?.Content ?? args?.content ?? '')
+          : simulateEditContent(existingRaw, args)
+      let newJson
+      try {
+        newJson = JSON.parse(candidateRaw)
+      } catch {
+        return {
+          decision: 'deny',
+          reason:
+            'Blocked by edit-guard hook: edited eval fixture produces invalid JSON.',
+        }
+      }
+
+      const oldDecision = oldJson?.expected?.decision ?? 'allow'
+      const newDecision = newJson?.expected?.decision ?? 'allow'
+      if (POSITIVE_DECISIONS.has(oldDecision) && !POSITIVE_DECISIONS.has(newDecision)) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by edit-guard hook: cannot weaken existing eval fixture from expected.decision "${oldDecision}" to "${newDecision}".`,
+        }
+      }
+
+      const oldPatterns = Array.isArray(oldJson?.expected?.matchPatterns)
+        ? oldJson.expected.matchPatterns
+        : []
+      const newPatterns = Array.isArray(newJson?.expected?.matchPatterns)
+        ? newJson.expected.matchPatterns
+        : []
+      if (newPatterns.length < oldPatterns.length) {
+        return {
+          decision: 'deny',
+          reason:
+            'Blocked by edit-guard hook: cannot remove entries from expected.matchPatterns in an existing eval fixture.',
+        }
+      }
+    }
+  }
+
+  // 4. Sealed policy registry ratchet (adding rules or shrinking gaps is always allowed)
+  if (/(?:^|\/)plugin\/policy\/rules-registry\.json$/i.test(normalizedPath)) {
+    const absPath = resolveTargetFile(args?.Path ?? args?.path, cwd)
+    if (absPath && existsSync(absPath)) {
+      let existingRaw = ''
+      let oldReg
+      try {
+        existingRaw = readFileSync(absPath, 'utf8')
+        oldReg = JSON.parse(existingRaw)
+      } catch {
+        return null
+      }
+
+      const candidateRaw =
+        toolName === 'write_file'
+          ? String(args?.Content ?? args?.content ?? '')
+          : simulateEditContent(existingRaw, args)
+      let newReg
+      try {
+        newReg = JSON.parse(candidateRaw)
+      } catch {
+        return {
+          decision: 'deny',
+          reason:
+            'Blocked by edit-guard hook: edited `plugin/policy/rules-registry.json` produces invalid JSON.',
+        }
+      }
+
+      const oldBase = oldReg?.ratchetBaseline ?? {}
+      const newBase = newReg?.ratchetBaseline ?? {}
+      if (
+        typeof oldBase.maxGaps === 'number' &&
+        (typeof newBase.maxGaps !== 'number' || newBase.maxGaps > oldBase.maxGaps)
+      ) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by edit-guard hook: ratchet violation — \`maxGaps\` cannot increase above ${oldBase.maxGaps}.`,
+        }
+      }
+      if (
+        typeof oldBase.minFixtureCount === 'number' &&
+        (typeof newBase.minFixtureCount !== 'number' ||
+          newBase.minFixtureCount < oldBase.minFixtureCount)
+      ) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by edit-guard hook: ratchet violation — \`minFixtureCount\` cannot drop below ${oldBase.minFixtureCount}.`,
+        }
+      }
+      if (
+        typeof oldBase.maxTestSkips === 'number' &&
+        (typeof newBase.maxTestSkips !== 'number' || newBase.maxTestSkips > oldBase.maxTestSkips)
+      ) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by edit-guard hook: ratchet violation — \`maxTestSkips\` cannot exceed ${oldBase.maxTestSkips}.`,
+        }
+      }
+
+      const newLocked = new Set(Array.isArray(newBase.lockedRuleIds) ? newBase.lockedRuleIds : [])
+      const oldLocked = Array.isArray(oldBase.lockedRuleIds) ? oldBase.lockedRuleIds : []
+      const droppedLocked = oldLocked.filter((id) => !newLocked.has(id))
+      if (droppedLocked.length > 0) {
+        return {
+          decision: 'deny',
+          reason: `Blocked by edit-guard hook: ratchet violation — cannot drop locked rule ID(s): ${droppedLocked.join(', ')}.`,
+        }
+      }
+
+      const newRules = new Map(
+        (Array.isArray(newReg?.rules) ? newReg.rules : []).map((r) => [r?.id, r]),
+      )
+      for (const oldRule of Array.isArray(oldReg?.rules) ? oldReg.rules : []) {
+        if (!oldRule?.id) continue
+        const nextRule = newRules.get(oldRule.id)
+        if (!nextRule) {
+          return {
+            decision: 'deny',
+            reason: `Blocked by edit-guard hook: ratchet violation — cannot delete existing rule "${oldRule.id}".`,
+          }
+        }
+        if (oldRule.status === 'enforced' && nextRule.status === 'gap') {
+          return {
+            decision: 'deny',
+            reason: `Blocked by edit-guard hook: ratchet violation — cannot downgrade enforced rule "${oldRule.id}" to "gap".`,
+          }
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+function checkEdit(toolName, args, cwd = '') {
   if (toolName !== 'edit_file' && toolName !== 'write_file') {
     return { decision: 'allow' }
   }
@@ -185,6 +398,9 @@ function checkEdit(toolName, args) {
   }
 
   const normalizedPath = rawPath.replace(/\\/g, '/')
+  const sealedDenied = checkSealedVerifierDeny(toolName, args, normalizedPath, cwd)
+  if (sealedDenied) return sealedDenied
+
   const segments = extractSegments(toolName, args)
 
   const denied = checkContentDeny(normalizedPath, segments)
@@ -204,5 +420,6 @@ function checkEdit(toolName, args) {
 const payload = readStdinJson()
 const toolName = payload?.toolCall?.name ?? ''
 const args = payload?.toolCall?.args ?? {}
+const cwd = typeof payload?.cwd === 'string' && payload.cwd.trim() ? payload.cwd : process.cwd()
 
-console.log(JSON.stringify(checkEdit(toolName, args)))
+console.log(JSON.stringify(checkEdit(toolName, args, cwd)))
