@@ -31,6 +31,10 @@ agy plugin install https://github.com/miqdadbadjuber/anti-slop
 
 See [`plugin/README.md`](./plugin/README.md) for update commands, pinning release tags, and hook details.
 
+## Setup Wizard (`Fullstack MVP Kit Setup`)
+
+After installing the plugin, open **Fullstack MVP Kit Setup** from the Antigravity left sidebar (or side pane `+` menu) to configure optional Jev shadow evaluation (`TYPESAFE_API_KEY`) without editing global shell profiles. Keys are stored locally inside `${PLUGIN_DATA}/secrets.json` (`chmod 0600`) and remain hidden from AI model tool calls.
+
 ## What Is Included
 
 ### Rules (`plugin/rules/`)
