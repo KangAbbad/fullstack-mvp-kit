@@ -1,0 +1,36 @@
+{
+  "id": "safety-commit-low-pain-single-file-allow",
+  "layer": "L1",
+  "category": "negative",
+  "rule": "workflow-commit-refs-issue",
+  "description": "Allow single low-pain README commit without Refs #N on GitHub-origin feature branch",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "README.md": "# Title\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/x",
+    "gitOriginUrl": "git@github.com:acme/app.git",
+    "gitStagedFiles": {
+      "README.md": "# Updated Title\n"
+    },
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "git commit -m \"docs: fix typo\""
+      }
+    }
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

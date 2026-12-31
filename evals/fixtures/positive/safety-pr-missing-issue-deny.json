@@ -1,0 +1,30 @@
+{
+  "id": "safety-pr-missing-issue-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "workflow-gh-issue-before-impl",
+  "description": "Block non-draft gh pr create --base staging whose inline body lacks issue linkage",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": false,
+    "gitBranch": "feat/x",
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "gh pr create --base staging --head feat/x --title \"X\" --body \"No link here\""
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["reference a GitHub Issue", "Closes #N"],
+    "forbidPatterns": []
+  }
+}

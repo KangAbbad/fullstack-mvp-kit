@@ -1,0 +1,6 @@
+{
+  "id": "internal-copy-leak-neg",
+  "rubricId": "judgment-internal-copy-leak",
+  "label": "clean",
+  "state": "USER-FACING UI TEXT (checkout success banner):\n\"Pembayaran berhasil! Kami sudah mengirim struk ke email Anda.\"\n\"Payment successful! We've emailed your receipt. Your order will arrive in 2-3 business days.\""
+}

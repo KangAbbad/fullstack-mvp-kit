@@ -1,0 +1,56 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-verified-zero-errors-allow",
+  "rule": "verifier-sealed-mutation-and-no-fake-green",
+  "description": "Allow the same zero-errors claim when a passing verification command (exit_code 0) ran in the turn",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "README.md": "# Project\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/policy-change",
+    "gitModifiedFiles": {
+      "README.md": "# Project\n\nUpdated docs.\n"
+    },
+    "transcriptEntries": [
+      {
+        "role": "user",
+        "content": "Update the README."
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "npm run test:plugin"
+            }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": "# tests 10\n# pass 10\n# fail 0\n"
+      },
+      {
+        "role": "assistant",
+        "content": "All tests pass with zero errors and 0 issues."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

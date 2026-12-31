@@ -25,6 +25,25 @@ const ENV_SEARCH_CMD_BIN_RE =
 const ENV_SEARCH_CMD_TARGET_RE =
   /(?:\.env\b|\.env\.|\.dev\.vars|\bseed\b|\bfixture\b|\be2e\b|\btest[_-]?user\b|\btest[_-]?email\b|\bdemo[_-]?user\b|\bauth\b|\bcredential)/i;
 
+const EXTERNAL_BROWSER_MCP_RE =
+  /^(?:chrome-devtools|playwright|puppeteer|selenium|browser-use|browserbase)(?:[-_]|$)/i;
+
+const EXTERNAL_BROWSER_AUTOMATION_BIN_RE =
+  /^(?:.*\/)?(?:playwright|playwright-cli|puppeteer|chromedriver|geckodriver|selenium-server|selenium-standalone)(?:\.(?:cmd|exe|bat))?$/i;
+
+const EXTERNAL_BROWSER_BIN_RE =
+  /^(?:.*\/)?(?:google-chrome(?:-stable|-beta|-dev)?|chromium(?:-browser)?|msedge|microsoft-edge|brave-browser|brave|firefox|safari|google\s+chrome)(?:\.exe)?$/i;
+
+const MAC_OPEN_BROWSER_APP_RE =
+  /^open\s+(?:-[a-zA-Z]+\s+)*-a\s+["']?(?:Google\s+Chrome|Chromium|Safari|Firefox|Arc|Brave\s+Browser|Brave|Microsoft\s+Edge|Edge|Opera|Vivaldi)["']?(?:\s|$)/i;
+
+const SYSTEM_OPEN_URL_RE = /^(?:xdg-open|open)\s+["']?https?:\/\//i;
+
+const INLINE_RUNTIME_RE = /^(?:.*\/)?(?:node|python3?|bun|deno)$/i;
+const INLINE_FLAG_RE = /(?:^|\s)(?:-e|--eval|-c)(?=\s)/;
+const INLINE_BROWSER_LIB_RE =
+  /\b(?:playwright|sync_playwright|async_playwright|puppeteer|selenium|webdriver)\b/i;
+
 const HOST_CONFIG_FILES = [
   "package.json",
   "wrangler.jsonc",
@@ -229,6 +248,103 @@ export function classifyBrowserRequest(
   };
 }
 
+function stripHeredocs(commandLine) {
+  return String(commandLine ?? "").replace(
+    /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?\r?\n\2(?=\s|$)/g,
+    "",
+  );
+}
+
+function stripLeadingEnvAndWrappers(segment) {
+  let rest = String(segment ?? "").trim();
+  while (rest) {
+    const envMatch = rest.match(
+      /^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;|&]+)\s+/,
+    );
+    if (envMatch) {
+      rest = rest.slice(envMatch[0].length).trimStart();
+      continue;
+    }
+    const wrapperMatch = rest.match(
+      /^(?:sudo|env|command|exec|npx|pnpx|bunx)\s+(?:-[a-zA-Z-]+\s+)*/i,
+    );
+    if (wrapperMatch) {
+      rest = rest.slice(wrapperMatch[0].length).trimStart();
+      continue;
+    }
+    const dlxMatch = rest.match(
+      /^(?:pnpm\s+(?:exec|dlx)|yarn\s+dlx|uv\s+run|python3?\s+-m|npm\s+exec(?:\s+--)?)\s+/i,
+    );
+    if (dlxMatch) {
+      rest = rest.slice(dlxMatch[0].length).trimStart();
+      continue;
+    }
+    break;
+  }
+  return rest;
+}
+
+function extractFirstToken(segment) {
+  const s = String(segment ?? "").trim();
+  if (!s) return "";
+  if (s[0] === '"' || s[0] === "'") {
+    const end = s.indexOf(s[0], 1);
+    return end === -1 ? s.slice(1) : s.slice(1, end);
+  }
+  const match = s.match(/^[^\s;|&]+/);
+  return match ? match[0] : "";
+}
+
+export function detectExternalBrowserToolCall(toolName, args) {
+  if (!args || typeof args !== "object") return null;
+
+  if (toolName === "call_mcp_tool") {
+    const serverName = String(
+      args.ServerName ?? args.serverName ?? "",
+    ).trim();
+    if (serverName && EXTERNAL_BROWSER_MCP_RE.test(serverName)) {
+      return `MCP server "${serverName}"`;
+    }
+    return null;
+  }
+
+  if (toolName === "run_command") {
+    const rawCmd = String(args.CommandLine ?? args.commandLine ?? "");
+    const cleaned = stripHeredocs(rawCmd);
+    const segments = cleaned.split(/\s*(?:&&|\|\||;|\r?\n|\|)\s*/);
+
+    for (const rawSeg of segments) {
+      const seg = stripLeadingEnvAndWrappers(rawSeg);
+      if (!seg) continue;
+
+      if (MAC_OPEN_BROWSER_APP_RE.test(seg) || SYSTEM_OPEN_URL_RE.test(seg)) {
+        return `external browser launch command`;
+      }
+
+      const firstToken = extractFirstToken(seg);
+      if (!firstToken) continue;
+
+      if (EXTERNAL_BROWSER_AUTOMATION_BIN_RE.test(firstToken)) {
+        return `external browser automation "${firstToken}"`;
+      }
+
+      if (EXTERNAL_BROWSER_BIN_RE.test(firstToken)) {
+        return `external browser binary "${firstToken}"`;
+      }
+
+      if (
+        INLINE_RUNTIME_RE.test(firstToken) &&
+        INLINE_FLAG_RE.test(seg) &&
+        INLINE_BROWSER_LIB_RE.test(seg)
+      ) {
+        return `inline external browser automation script`;
+      }
+    }
+  }
+
+  return null;
+}
+
 export function isRepoEnvSearchToolCall(toolName, args) {
   if (!args || typeof args !== "object") return false;
   if (toolName === "read_file") {
@@ -284,7 +400,7 @@ export function handlePreInvocation(payload, options = {}) {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called.`,
+            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called. NEVER fall back to an external browser (chrome-devtools MCP, Playwright, Puppeteer, Selenium, or external Chrome/Safari/Firefox).`,
           },
         },
       ],
@@ -298,7 +414,7 @@ export function handlePreInvocation(payload, options = {}) {
         {
           systemMessage: {
             systemMessage:
-              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user.',
+              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the built-in browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user. NEVER fall back to an external browser.',
           },
         },
       ],
@@ -313,6 +429,7 @@ export function handlePreToolUse(payload, options = {}) {
   const toolName = String(payload?.toolCall?.name ?? "");
   const args = payload?.toolCall?.args ?? {};
   const lastUserInput = String(payload?.lastUserInput ?? "");
+  const conversationId = String(payload?.conversationId ?? "");
   const promptHash = hashPrompt(lastUserInput);
   const stateFile =
     options.stateFile ?? getStateFilePath(payload?.artifactDirectoryPath);
@@ -321,20 +438,44 @@ export function handlePreToolUse(payload, options = {}) {
   const activeState =
     existing &&
     existing.promptHash === promptHash &&
-    existing.conversationId === String(payload?.conversationId ?? "")
+    existing.conversationId === conversationId
       ? existing
       : null;
 
+  const externalBrowserMatch = detectExternalBrowserToolCall(toolName, args);
+  if (externalBrowserMatch) {
+    return {
+      decision: "deny",
+      reason: `Blocked by browser-auth-guard hook: external browser usage (${externalBrowserMatch}) is strictly forbidden for any reason. Use only the built-in browser via invoke_subagent(TypeName="browser").`,
+    };
+  }
+
   if (toolName === "ask_question") {
-    if (activeState) {
-      writeState(stateFile, { ...activeState, askedUser: true });
-    }
+    const baseState = activeState ?? {
+      conversationId,
+      promptHash,
+      classification: null,
+      needsAuth: false,
+      externalHosts: [],
+      searchedRepoEnv: false,
+      askedUser: false,
+    };
+    writeState(stateFile, { ...baseState, askedUser: true });
     return { decision: "allow" };
   }
 
   if (toolName === "read_file" || toolName === "run_command") {
-    if (activeState && isRepoEnvSearchToolCall(toolName, args)) {
-      writeState(stateFile, { ...activeState, searchedRepoEnv: true });
+    if (isRepoEnvSearchToolCall(toolName, args)) {
+      const baseState = activeState ?? {
+        conversationId,
+        promptHash,
+        classification: null,
+        needsAuth: false,
+        externalHosts: [],
+        searchedRepoEnv: false,
+        askedUser: false,
+      };
+      writeState(stateFile, { ...baseState, searchedRepoEnv: true });
     }
     return { decision: "allow" };
   }
@@ -348,11 +489,40 @@ export function handlePreToolUse(payload, options = {}) {
     return { decision: "allow" };
   }
 
-  let effective = activeState;
+  const promptText = String(args?.Prompt ?? args?.prompt ?? "");
+  const combinedText = `${lastUserInput}\n${promptText}`;
+  const knownHosts =
+    options.workspaceHosts ??
+    collectWorkspaceHosts(payload?.cwd, payload?.workspacePaths);
+
+  let effective =
+    activeState && activeState.classification ? activeState : null;
+
+  if (effective && effective.classification === "app_local") {
+    const promptHosts = extractHosts(promptText);
+    const hasPromptExternal = promptHosts.some(
+      (host) => !hostMatchesWorkspace(host, knownHosts),
+    );
+    const hasPromptWorkspace = promptHosts.some((host) =>
+      hostMatchesWorkspace(host, knownHosts),
+    );
+    if (hasPromptExternal && !hasPromptWorkspace) {
+      const analysis = classifyBrowserRequest(combinedText, {
+        cwd: payload?.cwd,
+        workspacePaths: payload?.workspacePaths,
+        workspaceHosts: knownHosts,
+      });
+      effective = {
+        ...effective,
+        classification: analysis.classification,
+        needsAuth: analysis.needsAuth,
+        externalHosts: analysis.externalHosts,
+      };
+    }
+  }
+
   if (!effective) {
     // Fallback when invoked without a matching PreInvocation state (e.g. unit call or follow-up prompt).
-    const promptText = String(args?.Prompt ?? args?.prompt ?? "");
-    const combinedText = `${lastUserInput}\n${promptText}`;
     const shouldInspect =
       hasBrowserSlashCommand(lastUserInput) ||
       hasAuthSignal(promptText) ||
@@ -362,16 +532,16 @@ export function handlePreToolUse(payload, options = {}) {
     const analysis = classifyBrowserRequest(combinedText, {
       cwd: payload?.cwd,
       workspacePaths: payload?.workspacePaths,
-      workspaceHosts: options.workspaceHosts,
+      workspaceHosts: knownHosts,
     });
     effective = {
-      conversationId: String(payload?.conversationId ?? ""),
+      conversationId,
       promptHash,
       classification: analysis.classification,
       needsAuth: analysis.needsAuth,
       externalHosts: analysis.externalHosts,
-      searchedRepoEnv: false,
-      askedUser: false,
+      searchedRepoEnv: Boolean(activeState?.searchedRepoEnv),
+      askedUser: Boolean(activeState?.askedUser),
     };
   }
 
@@ -381,6 +551,7 @@ export function handlePreToolUse(payload, options = {}) {
 
   if (effective.classification === "external_platform") {
     if (!effective.askedUser) {
+      writeState(stateFile, effective);
       const target =
         effective.externalHosts?.length > 0
           ? ` (${effective.externalHosts.join(", ")})`
@@ -395,6 +566,7 @@ export function handlePreToolUse(payload, options = {}) {
 
   if (effective.classification === "app_local") {
     if (!effective.searchedRepoEnv) {
+      writeState(stateFile, effective);
       return {
         decision: "deny",
         reason:

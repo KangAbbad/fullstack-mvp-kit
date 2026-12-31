@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "setup-wizard": {
+      "command": "/bin/sh",
+      "args": ["${PLUGIN_ROOT}/mcp/run-setup-server.sh", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}

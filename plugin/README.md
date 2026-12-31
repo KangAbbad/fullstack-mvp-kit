@@ -41,6 +41,16 @@ agy plugin install https://github.com/KangAbbad/fullstack-mvp-kit/tree/v0.1.30-b
 
 A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once every 24 hours (skipping local symlink installs and CI) and notifies you when a newer version is published. Set `FULLSTACK_MVP_NO_UPDATE_CHECK=1` to disable the check.
 
+## Setup Wizard (`Fullstack MVP Kit Setup`)
+
+This plugin bundles an Antigravity MCP App (`mcp_config.json`, `mcp/setup-server.mjs`, and pre-built `mcp/setup-wizard.html`) with sidebar (`global`) and side pane (`aux_pane`) entrypoints:
+
+1. Open **Fullstack MVP Kit Setup** in the Antigravity left sidebar (or side pane `+` menu).
+2. Paste your `TYPESAFE_API_KEY` from [typesafe.ai](https://typesafe.ai) and click **Save Key**. The key is saved inside `${PLUGIN_DATA}/secrets.json` with `chmod 0600` permissions, outside Git repositories and invisible to model tool calls (`visibility: ["app"]`).
+3. Click **Test Connection** to check latency and active model version.
+
+`scripts/eval-judgment.mjs` checks `process.env.TYPESAFE_API_KEY` first (for CI or temporary overrides), then falls back to `${PLUGIN_DATA}/secrets.json`, returning `UNKNOWN` when neither is set. New users with no key configured receive a gentle, dismissible reminder once every 24 hours at session start (set `FULLSTACK_MVP_NO_SETUP_REMINDER=1` or toggle inside the wizard to silence it).
+
 ## What Is Included
 
 ### Always-On Rules (`rules/`)
@@ -62,7 +72,8 @@ A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once ever
   - Grouped PR issue-closing syntax (`Closes #1, #2` instead of separate `Closes #N` keywords) and shell `sleep` polling loops (`while ... sleep`)
 - **Edit guard (`PreToolUse` on `edit_file|write_file`, `hooks/edit-guard.mjs`):** Blocks unsafe file edits (`VITE_`-prefixed Supabase keys in `apps/web/` or env files, `service_role` in `apps/api/src/` or `apps/web/src/`, `<div onClick>` / `<span onClick>` in `apps/web/src/*.tsx`, `ALTER TYPE ... ADD VALUE` + `CREATE TABLE|POLICY` without `COMMIT;` in `apps/api/drizzle/*.sql`, Product-Facing Copy slop, bare `zod` imports, `antd` imports, `suppressHydrationWarning`, barrel `repositories/index.ts`, and sub-14px `text-xs` classes) and triggers `force_ask` confirmation on High Expected Pain paths (`apps/api/drizzle/*.sql`, `db/schema.ts`, `db/rls.ts`, `middleware/auth.ts`, `wrangler.jsonc`).
 - **Swarm guard (`PreToolUse` on `swarm_wait|swarm`, `hooks/swarm-guard.mjs`):** Blocks `swarm_wait` polling, blocks spawning/switching to exhausted pools (`weekly === 0` or `disabled: true` from `check-swarm-quota.mjs`), and triggers `force_ask` before spawning Tier 1 flagship models.
-- **Stop guard (`Stop`, `hooks/stop-guard.mjs`):** Checks modified files before ending a turn (at most once via `continuationActive`) to enforce a 3-5 step User Acceptance Checklist after `apps/web/src/` UI edits and automatic ADR impact evaluation after core architecture edits.
+- **Browser auth & built-in browser guard (`PreInvocation` and `PreToolUse` on `invoke_subagent|ask_question|read_file|run_command|call_mcp_tool`, `hooks/browser-auth-guard.mjs`):** Strictly blocks external browsers and external browser automation (`chrome-devtools` MCP, Playwright, Puppeteer, Selenium, and launching external browser binaries/URLs) so interactive browser testing uses only the built-in browser (`invoke_subagent(TypeName="browser")`), while gating `app_local` browser requests on autonomous repository credential search and `external_platform` auth requests on `ask_question`.
+- **Stop guard (`Stop`, `hooks/stop-guard.mjs`):** Checks modified files and current-turn PR state before ending a turn (at most once via `continuationActive`) to enforce a 3-5 step User Acceptance Checklist after `apps/web/src/` UI edits, automatic ADR impact evaluation after core architecture edits, and autonomous CI watch, merge, and cleanup for approved feature PRs targeting `staging`.
 - **Update notifier (`SessionStart`, `hooks/check-update.mjs`):** Checks `plugin.json` on `main` at most once every 24 hours (1.5s timeout, silent offline failure) and prints a one-time reminder when a newer version is published.
 
 ### Scripts (`scripts/`)

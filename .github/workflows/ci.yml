@@ -53,6 +53,7 @@ jobs:
           filters: |
             plugin:
               - 'plugin/**'
+              - 'plugin/policy/**'
               - 'evals/**'
               - 'scripts/eval-skills.mjs'
               - 'package.json'
@@ -71,6 +72,7 @@ jobs:
               - 'README.md'
               - 'docs/**'
               - 'plugin/**'
+              - 'plugin/policy/**'
               - 'tests/**'
               - 'package.json'
               - '.github/workflows/**'
@@ -120,7 +122,7 @@ jobs:
         run: npm run test:plugin
 
       - name: Run guard evals
-        run: npm run eval:guards
+        run: npm run eval:guards:mutation
 
   contract-tests:
     name: Contract & Isolation Tests

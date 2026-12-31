@@ -117,7 +117,7 @@ describe("hooks.json integrity", () => {
       ["swarm-guard", "swarm_wait|swarm", "./hooks/swarm-guard.mjs"],
       [
         "browser-auth-guard",
-        "invoke_subagent|ask_question|read_file|run_command",
+        "invoke_subagent|ask_question|read_file|run_command|call_mcp_tool",
         "./hooks/browser-auth-guard.mjs",
       ],
     ]) {
@@ -431,5 +431,41 @@ describe("plugin content & link integrity", () => {
         `${rel} references legacy KangAbbad/fullstack-mvp URL`,
       );
     }
+  });
+
+  it("bundles portable mcp_config.json and pre-built setup-wizard MCP app", () => {
+    const mcpConfigPath = join(ROOT, "mcp_config.json");
+    assert.ok(existsSync(mcpConfigPath), "plugin/mcp_config.json must exist");
+    const raw = readFileSync(mcpConfigPath, "utf8");
+    assert.doesNotMatch(raw, /\/Users\//, "mcp_config.json must stay portable");
+    const cfg = JSON.parse(raw);
+    const server = cfg?.mcpServers?.["setup-wizard"];
+    assert.ok(server, "mcpServers.setup-wizard entry must exist");
+    assert.equal(server.command, "/bin/sh");
+    assert.ok(
+      server.args.some((a) => a.includes("${PLUGIN_ROOT}/mcp/run-setup-server.sh")),
+      "setup-wizard must reference ${PLUGIN_ROOT}/mcp/run-setup-server.sh",
+    );
+    assert.ok(
+      server.args.some((a) => a.includes("${PLUGIN_DATA}")),
+      "setup-wizard must pass ${PLUGIN_DATA}",
+    );
+    assert.ok(
+      existsSync(join(ROOT, "mcp", "run-setup-server.sh")),
+      "plugin/mcp/run-setup-server.sh must exist",
+    );
+    assert.ok(
+      existsSync(join(ROOT, "mcp", "setup-server.mjs")),
+      "plugin/mcp/setup-server.mjs must exist",
+    );
+    const htmlPath = join(ROOT, "mcp", "setup-wizard.html");
+    assert.ok(existsSync(htmlPath), "plugin/mcp/setup-wizard.html must exist");
+    const htmlSize = statSync(htmlPath).size;
+    assert.ok(htmlSize > 500 && htmlSize < 10 * 1024 * 1024);
+    assert.doesNotMatch(
+      readFileSync(htmlPath, "utf8"),
+      /\/Users\//,
+      "setup-wizard.html must not contain absolute machine paths",
+    );
   });
 });
