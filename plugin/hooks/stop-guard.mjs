@@ -1,8 +1,22 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { evaluateRubricWithJev } from "../scripts/eval-judgment.mjs";
+import {
+  readSetupConfig,
+  resolveTypesafeApiKey,
+} from "../scripts/secret-store.mjs";
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const CORE_ARCH_PATTERNS = [
   /(?:^|\/)apps\/api\/drizzle\/.*\.sql$/i,
@@ -602,7 +616,125 @@ export function evaluateStop(
   return {};
 }
 
-function main() {
+export async function runJevStopShadow({
+  dataDir = "",
+  env = process.env,
+  changedFiles = [],
+  lastAssistantText = "",
+  fetchImpl,
+  timeoutMs = 2500,
+} = {}) {
+  const cleanDir = typeof dataDir === "string" ? dataDir.trim() : "";
+  if (!cleanDir || !Array.isArray(changedFiles) || changedFiles.length === 0) {
+    return null;
+  }
+
+  const rubricsPath = join(PLUGIN_ROOT, "policy", "judgment-rubrics.json");
+  if (!existsSync(rubricsPath)) {
+    return null;
+  }
+
+  let rubricsCfg;
+  try {
+    rubricsCfg = JSON.parse(readFileSync(rubricsPath, "utf8"));
+  } catch {
+    return null;
+  }
+  const rubrics = Array.isArray(rubricsCfg?.rubrics) ? rubricsCfg.rubrics : [];
+  if (rubrics.length === 0) return null;
+
+  const setupCfg = readSetupConfig(cleanDir);
+  const keyInfo = resolveTypesafeApiKey({ dataDir: cleanDir, env });
+  const credentialMode =
+    keyInfo.source === "env" || keyInfo.source === "plugin_data"
+      ? keyInfo.source
+      : "unset";
+
+  const statePayload = JSON.stringify({
+    changedFiles: changedFiles.slice(0, 40),
+    assistantReplyExcerpt: String(lastAssistantText ?? "").slice(0, 2000),
+  });
+
+  const ts = new Date().toISOString();
+  const records = [];
+  const failedRubrics = [];
+
+  for (const rubric of rubrics) {
+    let verdict;
+    if (!keyInfo.apiKey) {
+      verdict = {
+        status: "UNKNOWN",
+        score: null,
+        model: null,
+        latencyMs: 0,
+        reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
+      };
+    } else {
+      verdict = await evaluateRubricWithJev({
+        rubric,
+        state: statePayload,
+        apiKey: keyInfo.apiKey,
+        endpoint: rubricsCfg.endpoint,
+        model: rubricsCfg.defaultModel,
+        fetchImpl,
+        timeoutMs,
+      });
+    }
+
+    const record = {
+      ts,
+      rubricId: rubric.id,
+      ruleId: rubric.ruleId,
+      status: verdict.status ?? "UNKNOWN",
+      score: verdict.score ?? null,
+      threshold: rubric.threshold ?? null,
+      model: verdict.model ?? null,
+      latencyMs: verdict.latencyMs ?? 0,
+      jevMode: setupCfg.jevMode,
+      credentialMode,
+      ...(verdict.reason ? { reason: verdict.reason } : {}),
+    };
+    records.push(record);
+    if (record.status === "FAIL") {
+      failedRubrics.push(rubric);
+    }
+  }
+
+  try {
+    mkdirSync(cleanDir, { recursive: true, mode: 0o700 });
+    const logPath = join(cleanDir, "judgment-shadow.jsonl");
+    const lines = records.map((r) => `${JSON.stringify(r)}\n`).join("");
+    appendFileSync(logPath, lines, { encoding: "utf8", mode: 0o600 });
+  } catch {
+    // Shadow logging is best-effort and must not crash Stop.
+  }
+
+  return {
+    jevMode: setupCfg.jevMode,
+    credentialMode,
+    records,
+    failedRubrics,
+  };
+}
+
+export function applyJevEscalation(baseResult, jevResult) {
+  // Strictly one-way: never downgrade an existing continue decision to allow.
+  if (baseResult?.decision === "continue") return baseResult;
+  if (
+    jevResult?.jevMode === "escalate" &&
+    Array.isArray(jevResult.failedRubrics) &&
+    jevResult.failedRubrics.length > 0
+  ) {
+    const ids = jevResult.failedRubrics.map((r) => r.id).join(", ");
+    return {
+      decision: "continue",
+      reason: `Jev runtime judge escalated failing rubric(s): ${ids}. Address the flagged issue or document why it does not apply before finishing.`,
+    };
+  }
+  return baseResult ?? {};
+}
+
+async function main() {
   const payload = readStdinJson();
   const cwd =
     typeof payload?.cwd === "string" && payload.cwd.trim()
@@ -614,17 +746,35 @@ function main() {
   const transcriptEntries = readTranscriptEntries(payload?.transcriptPath);
   const lastAssistantText = findLastAssistantText(transcriptEntries);
 
-  console.log(
-    JSON.stringify(
-      evaluateStop(payload, {
-        changedFiles,
-        lastAssistantText,
-        currentBranch,
-        transcriptEntries,
-        addedRuleLines,
-      }),
-    ),
-  );
+  let result = evaluateStop(payload, {
+    changedFiles,
+    lastAssistantText,
+    currentBranch,
+    transcriptEntries,
+    addedRuleLines,
+  });
+
+  // Only invoke Jev runtime when PLUGIN_DATA is explicitly set and files changed.
+  const pluginDataDir =
+    typeof process.env.PLUGIN_DATA === "string"
+      ? process.env.PLUGIN_DATA.trim()
+      : "";
+  if (
+    pluginDataDir &&
+    changedFiles.length > 0 &&
+    payload?.continuationActive !== true &&
+    (!payload?.terminationReason || payload.terminationReason === "NO_TOOL_CALL")
+  ) {
+    const jevResult = await runJevStopShadow({
+      dataDir: pluginDataDir,
+      env: process.env,
+      changedFiles,
+      lastAssistantText,
+    });
+    result = applyJevEscalation(result, jevResult);
+  }
+
+  console.log(JSON.stringify(result));
 }
 
 function isMainModule() {

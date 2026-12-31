@@ -54,11 +54,16 @@ export function writePluginSecrets(dataDir, secrets) {
   return filePath;
 }
 
+export function normalizeJevMode(mode) {
+  return mode === "escalate" ? "escalate" : "shadow";
+}
+
 export function readSetupConfig(dataDir) {
   const dir = resolvePluginDataDir(dataDir);
   const raw = readJsonFile(join(dir, SETUP_CONFIG_FILE));
   return {
     dismissJevReminder: Boolean(raw.dismissJevReminder),
+    jevMode: normalizeJevMode(raw.jevMode),
   };
 }
 
@@ -66,8 +71,16 @@ export function writeSetupConfig(dataDir, config) {
   const dir = resolvePluginDataDir(dataDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const filePath = join(dir, SETUP_CONFIG_FILE);
+  const prev = readSetupConfig(dir);
   const next = {
-    dismissJevReminder: Boolean(config?.dismissJevReminder),
+    dismissJevReminder:
+      config?.dismissJevReminder !== undefined
+        ? Boolean(config.dismissJevReminder)
+        : prev.dismissJevReminder,
+    jevMode:
+      config?.jevMode !== undefined
+        ? normalizeJevMode(config.jevMode)
+        : prev.jevMode,
   };
   writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, {
     encoding: "utf8",

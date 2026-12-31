@@ -4,12 +4,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
+import { applyJevEscalation, runJevStopShadow } from '../hooks/stop-guard.mjs'
 import { handleRpcMessage } from '../mcp/setup-server.mjs'
 import {
   maskApiKey,
   readPluginSecrets,
+  readSetupConfig,
   resolveTypesafeApiKey,
   writePluginSecrets,
+  writeSetupConfig,
 } from '../scripts/secret-store.mjs'
 
 const PLUGIN_ROOT = resolve(import.meta.dirname, '..')
@@ -178,6 +181,21 @@ describe('mcp/setup-server.mjs JSON-RPC protocol', () => {
         { dataDir: dir, env: {} },
       )
       assert.equal(remindRes.result.structuredContent.dismissJevReminder, true)
+      assert.equal(remindRes.result.structuredContent.jevMode, 'shadow')
+
+      const modeRes = await handleRpcMessage(
+        {
+          jsonrpc: '2.0',
+          id: 40,
+          method: 'tools/call',
+          params: { name: 'app_set_jev_mode', arguments: { mode: 'escalate' } },
+        },
+        { dataDir: dir, env: {} },
+      )
+      assert.equal(modeRes.result.structuredContent.jevMode, 'escalate')
+      assert.equal(modeRes.result.structuredContent.dismissJevReminder, true)
+      assert.equal(readSetupConfig(dir).jevMode, 'escalate')
+      assert.equal(readSetupConfig(dir).dismissJevReminder, true)
 
       const delRes = await handleRpcMessage(
         {
@@ -252,6 +270,90 @@ describe('mcp/setup-server.mjs JSON-RPC protocol', () => {
       assert.equal(launcherRes.status, 0, launcherRes.stderr)
       const launcherParsed = JSON.parse(launcherRes.stdout.trim())
       assert.equal(launcherParsed.result.serverInfo.name, 'fullstack-mvp-kit-setup')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('logs Jev Stop shadow evaluations to JSONL with explicit UNKNOWN and one-way escalate', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fmk-jev-stop-'))
+    try {
+      // 1. Missing key -> logs explicit UNKNOWN and never blocks
+      const missingRes = await runJevStopShadow({
+        dataDir: dir,
+        env: {},
+        changedFiles: ['plugin/hooks/stop-guard.mjs'],
+        lastAssistantText: 'Updated stop hook.',
+      })
+      assert.ok(missingRes)
+      assert.equal(missingRes.credentialMode, 'unset')
+      assert.ok(missingRes.records.every((r) => r.status === 'UNKNOWN'))
+      assert.deepEqual(applyJevEscalation({}, missingRes), {})
+
+      // 2. Shadow mode + FAIL verdict -> logs FAIL, never escalates Stop
+      const secretVal = 'ts_stop_shadow_9999'
+      writePluginSecrets(dir, { TYPESAFE_API_KEY: secretVal })
+      writeSetupConfig(dir, { jevMode: 'shadow' })
+      const shadowFail = await runJevStopShadow({
+        dataDir: dir,
+        env: {},
+        changedFiles: ['plugin/hooks/stop-guard.mjs'],
+        lastAssistantText: 'Done.',
+        fetchImpl: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? '{}'))
+          const q = body?.questions ?? {}
+          const answers = {}
+          for (const k of Object.keys(q)) {
+            answers[k] = { type: 'noul', noul: 0.95 }
+          }
+          return {
+            status: 200,
+            text: async () =>
+              JSON.stringify({ model: 'jev-test', answers, usage: { input_tokens: 10, output_tokens: 2 } }),
+          }
+        },
+      })
+      assert.equal(shadowFail.jevMode, 'shadow')
+      assert.equal(shadowFail.credentialMode, 'plugin_data')
+      assert.ok(shadowFail.failedRubrics.length > 0)
+      assert.deepEqual(applyJevEscalation({}, shadowFail), {})
+
+      // 3. Escalate mode + FAIL verdict -> one-way allow -> continue
+      writeSetupConfig(dir, { jevMode: 'escalate' })
+      const escFail = await runJevStopShadow({
+        dataDir: dir,
+        env: {},
+        changedFiles: ['plugin/hooks/stop-guard.mjs'],
+        lastAssistantText: 'Done.',
+        fetchImpl: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? '{}'))
+          const answers = {}
+          for (const k of Object.keys(body?.questions ?? {})) {
+            answers[k] = { type: 'noul', noul: 0.98 }
+          }
+          return {
+            status: 200,
+            text: async () =>
+              JSON.stringify({ model: 'jev-test', answers, usage: { input_tokens: 10, output_tokens: 2 } }),
+          }
+        },
+      })
+      const escalated = applyJevEscalation({}, escFail)
+      assert.equal(escalated.decision, 'continue')
+      assert.match(escalated.reason, /Jev runtime judge escalated/)
+
+      // 4. Existing continue decision is NEVER downgraded even on PASS
+      const passExisting = { decision: 'continue', reason: 'Deterministic guard block.' }
+      assert.equal(
+        applyJevEscalation(passExisting, { jevMode: 'escalate', failedRubrics: [] }),
+        passExisting,
+      )
+
+      // 5. JSONL never contains raw secret
+      const logContent = readFileSync(join(dir, 'judgment-shadow.jsonl'), 'utf8')
+      assert.doesNotMatch(logContent, new RegExp(secretVal))
+      const parsedLines = logContent.trim().split('\n').map((l) => JSON.parse(l))
+      assert.ok(parsedLines.length >= 3)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

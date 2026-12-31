@@ -73,6 +73,7 @@ export function getSetupStatus({ dataDir, env = process.env } = {}) {
     gapsCount: gaps,
     rubricsCount: rubricsCfg.rubrics.length,
     dismissJevReminder: setupCfg.dismissJevReminder,
+    jevMode: setupCfg.jevMode,
     storageLocation: "plugin_data/secrets.json (chmod 0600)",
   };
 }
@@ -214,6 +215,23 @@ const TOOL_DEFINITIONS = [
         dismiss: { type: "boolean" },
       },
       required: ["dismiss"],
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { visibility: ["app"] },
+    },
+  },
+  {
+    name: "app_set_jev_mode",
+    title: "Set Jev runtime mode",
+    description:
+      "Switch Jev Stop hook evaluation between shadow logging and one-way escalation on FAIL.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["shadow", "escalate"] },
+      },
+      required: ["mode"],
       additionalProperties: false,
     },
     _meta: {
@@ -383,6 +401,20 @@ export async function handleRpcMessage(
         return ok(
           toolJsonResult(
             dismiss ? "Session reminder dismissed." : "Session reminder enabled.",
+            status,
+          ),
+        );
+      }
+
+      if (toolName === "app_set_jev_mode") {
+        const mode = args?.mode === "escalate" ? "escalate" : "shadow";
+        writeSetupConfig(resolvedDir, { jevMode: mode });
+        const status = getSetupStatus({ dataDir: resolvedDir, env });
+        return ok(
+          toolJsonResult(
+            mode === "escalate"
+              ? "Jev Stop mode set to one-way escalate on FAIL."
+              : "Jev Stop mode set to shadow log only.",
             status,
           ),
         );
