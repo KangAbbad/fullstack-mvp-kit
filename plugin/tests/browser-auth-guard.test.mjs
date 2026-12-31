@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   classifyBrowserRequest,
+  detectExternalBrowserToolCall,
   getStateFilePath,
   handlePreInvocation,
   handlePreToolUse,
@@ -622,6 +623,89 @@ describe("browser-auth-guard", () => {
         },
       });
       assert.equal(denied.decision, "deny");
+    });
+  });
+
+  describe("built-in browser only enforcement", () => {
+    it("blocks chrome-devtools and other external browser MCP servers unconditionally", () => {
+      for (const serverName of [
+        "chrome-devtools",
+        "playwright",
+        "puppeteer",
+        "selenium-mcp",
+        "browser-use",
+      ]) {
+        const res = handlePreToolUse({
+          conversationId: "conv-mcp",
+          artifactDirectoryPath: tempDir,
+          lastUserInput: "cek halaman http://localhost:3000",
+          toolCall: {
+            name: "call_mcp_tool",
+            args: { ServerName: serverName, ToolName: "navigate_page" },
+          },
+        });
+        assert.equal(res.decision, "deny", `Expected deny for ${serverName}`);
+        assert.match(res.reason, /built-in browser/i);
+      }
+
+      const safeMcp = handlePreToolUse({
+        conversationId: "conv-mcp",
+        artifactDirectoryPath: tempDir,
+        lastUserInput: "cek tabel",
+        toolCall: {
+          name: "call_mcp_tool",
+          args: { ServerName: "supabase", ToolName: "list_tables" },
+        },
+      });
+      assert.equal(safeMcp.decision, "allow");
+    });
+
+    it("blocks external browser CLIs, binaries, macOS open -a, xdg-open URLs, and inline Playwright/Puppeteer scripts", () => {
+      for (const cmd of [
+        "npx playwright test",
+        "pnpm exec playwright open http://localhost:3000",
+        "playwright screenshot http://localhost:3000 out.png",
+        "google-chrome --headless http://localhost:3000",
+        "chromium http://localhost:3000",
+        'open -a "Google Chrome" http://localhost:3000',
+        "open -a Safari https://docs.google.com",
+        "xdg-open http://localhost:3000",
+        "open http://localhost:3000",
+        'node -e "const { chromium } = require(\'playwright\'); chromium.launch()"',
+        'python3 -c "from playwright.sync_api import sync_playwright"',
+        "chromedriver --port=9515",
+      ]) {
+        const res = handlePreToolUse({
+          conversationId: "conv-cmd",
+          artifactDirectoryPath: tempDir,
+          lastUserInput: "uji tampilan UI",
+          toolCall: {
+            name: "run_command",
+            args: { CommandLine: cmd },
+          },
+        });
+        assert.equal(res.decision, "deny", `Expected deny for: ${cmd}`);
+        assert.match(res.reason, /built-in browser/i);
+      }
+    });
+
+    it("allows benign commands that merely mention playwright or chrome in text, grep, git, or heredocs", () => {
+      for (const cmd of [
+        'grep -rn "playwright" plugin/',
+        'git commit -m "docs: forbid playwright and chrome-devtools"',
+        "cat <<'EOF'\nnpx playwright open http://localhost:3000\nEOF",
+        "npm run test:plugin",
+        "npm run ui:capture",
+        "npm run test:e2e",
+        "node scripts/capture-ui.mjs",
+        "open /Users/kangabbad/Documents/report.pdf",
+      ]) {
+        assert.equal(
+          detectExternalBrowserToolCall("run_command", { CommandLine: cmd }),
+          null,
+          `Expected allow for: ${cmd}`,
+        );
+      }
     });
   });
 });

@@ -51,7 +51,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "invoke_subagent|ask_question|read_file|run_command",
+        "matcher": "invoke_subagent|ask_question|read_file|run_command|call_mcp_tool",
         "hooks": [
           {
             "type": "command",
