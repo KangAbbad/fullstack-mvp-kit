@@ -1,0 +1,26 @@
+{
+  "id": "discipline-adr-read-before-edit-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "adr-read-before-edit",
+  "description": "Block core architecture edit before reading docs/adr/",
+  "hook": "discipline-guard",
+  "viaSymlink": false,
+  "setup": {
+    "files": { "docs/adr/README.md": "# ADR\n" },
+    "gitInit": false
+  },
+  "payload": {
+    "conversationId": "fx-adr-1",
+    "lastUserInput": "edit auth",
+    "toolCall": {
+      "name": "edit_file",
+      "args": { "Path": "apps/api/src/middleware/auth.ts", "Target": "a", "Replacement": "b" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["docs/adr/"],
+    "forbidPatterns": []
+  }
+}

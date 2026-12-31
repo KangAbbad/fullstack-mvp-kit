@@ -1,0 +1,24 @@
+{
+  "id": "edit-sparkle-icon-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "ui-no-sparkle-icon",
+  "description": "Block decorative Sparkles icon in apps/web/src/*.tsx",
+  "hook": "edit-guard",
+  "viaSymlink": false,
+  "setup": { "files": {}, "gitInit": false },
+  "payload": {
+    "toolCall": {
+      "name": "write_file",
+      "args": {
+        "Path": "apps/web/src/components/Badge.tsx",
+        "Content": "import { Sparkles } from 'lucide-react'\nexport const B = () => <Sparkles />\n"
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["sparkle"],
+    "forbidPatterns": []
+  }
+}

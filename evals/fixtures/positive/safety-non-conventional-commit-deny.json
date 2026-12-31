@@ -1,0 +1,21 @@
+{
+  "id": "safety-non-conventional-commit-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "commit-conventional-format",
+  "description": "Block non-Conventional commit subject",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": { "files": {}, "gitInit": false },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": { "CommandLine": "git commit -m \"update stuff\"" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["Conventional Commits"],
+    "forbidPatterns": []
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "edit-manual-version-bump-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "release-block-manual-bump",
+  "description": "Block manual CHANGELOG.md edit when release-please-config.json exists",
+  "hook": "edit-guard",
+  "viaSymlink": false,
+  "setup": {
+    "files": { "release-please-config.json": "{}\n" },
+    "gitInit": false
+  },
+  "payload": {
+    "toolCall": {
+      "name": "write_file",
+      "args": { "Path": "CHANGELOG.md", "Content": "# 1.0.0\n" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["release-please"],
+    "forbidPatterns": []
+  }
+}

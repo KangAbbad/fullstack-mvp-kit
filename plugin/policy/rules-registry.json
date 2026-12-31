@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 44,
+    "minFixtureCount": 55,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -29,7 +29,22 @@
       "copy-natural-style-and-product-copy",
       "ci-sha-pinning-least-privilege",
       "policy-anti-md-only-ratchet",
-      "verifier-sealed-mutation-and-no-fake-green"
+      "verifier-sealed-mutation-and-no-fake-green",
+      "swarm-auto-trigger-threshold",
+      "swarm-preflight-read-and-quota",
+      "release-block-manual-bump",
+      "commit-conventional-format",
+      "pr-refs-to-closes-parity",
+      "ui-no-sparkle-icon",
+      "ui-motion-gate",
+      "secrets-no-plaintext-write",
+      "ask-question-recommended-tag",
+      "adr-read-before-edit",
+      "handoff-audit-before-commit",
+      "delegation-no-poll-loops-or-timers",
+      "policy-md-8kb-hard-cap",
+      "stop-verify-all-latest-commands",
+      "stop-ui-capture-when-requested"
     ]
   },
   "coveredRulePatterns": [
@@ -87,7 +102,27 @@
     },
     {
       "pattern": "Multi-file coordination",
-      "ruleId": "swarm-explicit-model-tier-routing"
+      "ruleId": "swarm-auto-trigger-threshold"
+    },
+    {
+      "pattern": "Motion, feedback, and overlays",
+      "ruleId": "ui-motion-gate"
+    },
+    {
+      "pattern": "No decorative sparkle icons",
+      "ruleId": "ui-no-sparkle-icon"
+    },
+    {
+      "pattern": "Responsiveness, Zero CLS, and verification",
+      "ruleId": "ui-uat-checklist"
+    },
+    {
+      "pattern": "Commit & push immediately",
+      "ruleId": "commit-conventional-format"
+    },
+    {
+      "pattern": "PR -> `staging` with close intent",
+      "ruleId": "pr-refs-to-closes-parity"
     },
     {
       "pattern": "Non-Programmer Coaching & Visual Review",
@@ -124,6 +159,98 @@
     {
       "pattern": "Enforcement-first discipline",
       "ruleId": "policy-anti-md-only-ratchet"
+    },
+    {
+      "pattern": "Neutral signup and explicit onboarding",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Secret boundary",
+      "ruleId": "secrets-no-plaintext-write"
+    },
+    {
+      "pattern": "Bounded queries",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Real data only",
+      "ruleId": "copy-natural-style-and-product-copy"
+    },
+    {
+      "pattern": "Discover before assuming",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Consistent payloads and errors",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "PostgreSQL `ALTER TYPE \\.\\.\\. ADD VALUE` transaction safety",
+      "ruleId": "ui-no-clickable-div-no-sub14-no-antd"
+    },
+    {
+      "pattern": "Expand-and-contract schema evolution",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Parallel-safe file ownership",
+      "ruleId": "handoff-audit-before-commit"
+    },
+    {
+      "pattern": "Self-contained context",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Dispatch and park",
+      "ruleId": "delegation-no-poll-loops-or-timers"
+    },
+    {
+      "pattern": "Locked by default",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Re-routing on reuse",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Addressing:",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Never `kill` as a pause",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Borrow from the parent",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Light first, dark on purpose",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Show only what this state needs",
+      "ruleId": "copy-natural-style-and-product-copy"
+    },
+    {
+      "pattern": "White on white",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Design system, tactile craft, and anti-slop",
+      "ruleId": "ui-motion-gate"
+    },
+    {
+      "pattern": "Navigation, discoverability, and quick actions",
+      "ruleId": "skill-domain-design-guidance"
+    },
+    {
+      "pattern": "Layout balance and typography",
+      "ruleId": "ui-no-clickable-div-no-sub14-no-antd"
+    },
+    {
+      "pattern": "Affordances and semantic color",
+      "ruleId": "ui-no-clickable-div-no-sub14-no-antd"
     }
   ],
   "rules": [
@@ -464,6 +591,167 @@
         "stop-verified-zero-errors-allow"
       ],
       "summary": "Seal baseline.json, block test skips and fixture weakening via hard deny, require mutation proof, and block unverified zero-error completion claims."
+    },
+    {
+      "id": "swarm-auto-trigger-threshold",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-invocation-reminder", "pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs"],
+      "fixtures": ["discipline-swarm-auto-nudge-deny"],
+      "summary": "Suggest /swarm proactively via PreInvocation on handoff/parallel prompts and one-time PreToolUse threshold on 3rd distinct source file edit."
+    },
+    {
+      "id": "swarm-preflight-read-and-quota",
+      "sourceFile": "plugin/rules/swarm-model-routing.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs"],
+      "fixtures": ["discipline-swarm-preflight-deny"],
+      "summary": "Require reading skills/swarm/SKILL.md and running check-swarm-models.mjs + check-swarm-quota.mjs before swarm add."
+    },
+    {
+      "id": "release-block-manual-bump",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs"],
+      "fixtures": ["edit-manual-version-bump-deny"],
+      "summary": "Block manual edits to CHANGELOG.md and version bumps in package.json, plugin.json, or .release-please-manifest.json when release-please-config.json exists."
+    },
+    {
+      "id": "commit-conventional-format",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-non-conventional-commit-deny"],
+      "summary": "Require Conventional Commit prefix on non-merge git commit subjects."
+    },
+    {
+      "id": "pr-refs-to-closes-parity",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-gh-pr-staging-allow"],
+      "summary": "Verify every issue referenced via Refs #N on the feature branch appears as Closes/Fixes/Resolves #N in the staging PR body."
+    },
+    {
+      "id": "ui-no-sparkle-icon",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs"],
+      "fixtures": ["edit-sparkle-icon-deny"],
+      "summary": "Block decorative Sparkles/WandSparkles/Wand2 icons in apps/web/src/*.tsx."
+    },
+    {
+      "id": "ui-motion-gate",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs"],
+      "fixtures": ["edit-custom-motion-deny"],
+      "summary": "Block custom animation library imports (framer-motion, gsap, motion/react) in apps/web/src/ without explicit opt-in."
+    },
+    {
+      "id": "secrets-no-plaintext-write",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs"],
+      "fixtures": ["edit-plaintext-secret-deny"],
+      "summary": "Block writing plaintext tokens, API keys, or PEM private keys into repository files."
+    },
+    {
+      "id": "ask-question-recommended-tag",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs"],
+      "fixtures": ["discipline-ask-recommended-deny"],
+      "summary": "Require every ask_question option list to lead with literal (Recommended)."
+    },
+    {
+      "id": "adr-read-before-edit",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs"],
+      "fixtures": ["discipline-adr-read-before-edit-deny"],
+      "summary": "Require reading docs/adr/ before modifying core architecture files when docs/adr exists."
+    },
+    {
+      "id": "handoff-audit-before-commit",
+      "sourceFile": "plugin/skills/strategy-handoff-breakdown/SKILL.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "ci-gate"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs", "scripts/lint-docs.mjs"],
+      "fixtures": ["discipline-swarm-auto-nudge-deny"],
+      "summary": "Block committing handoff files when 00-overview.md lacks a non-empty Cross-Task Conflict & Semantic Audit section."
+    },
+    {
+      "id": "delegation-no-poll-loops-or-timers",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/discipline-guard.mjs"],
+      "fixtures": ["discipline-poll-timer-deny"],
+      "summary": "Block one-shot polling schedule timers and >2 consecutive read_board/manage_subagents/manage_task calls."
+    },
+    {
+      "id": "policy-md-8kb-hard-cap",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "test"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs", "plugin/tests/plugin-integrity.test.mjs"],
+      "fixtures": ["edit-md-over-8kb-deny"],
+      "summary": "Enforce an 8192-byte (8 KB) hard cap on growing edits to plugin rule and skill markdown files."
+    },
+    {
+      "id": "stop-verify-all-latest-commands",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook"],
+      "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
+      "fixtures": ["stop-fake-zero-errors-continue", "stop-verified-zero-errors-allow"],
+      "summary": "Require ALL latest verification commands in the turn to exit 0 before claiming zero errors or all tests pass."
+    },
+    {
+      "id": "stop-ui-capture-when-requested",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook"],
+      "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
+      "fixtures": ["stop-ui-valid-uat-allow"],
+      "summary": "Require ui:capture to pass when user requests screenshot evidence and package.json defines ui:capture."
+    },
+    {
+      "id": "skill-domain-design-guidance",
+      "sourceFile": "plugin/skills/backend-data-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": [],
+      "fixtures": [],
+      "waiverReason": "Project-specific architecture and UX craft principles (neutral signup, bounded queries, DTO envelopes, expand-and-contract migrations, self-contained handoff prose, visual surface hierarchy, and flat navigation) are stack-agnostic design guidance that require human/design review rather than rigid regex blocks.",
+      "summary": "Advisory design principles across domain standards skills (backend data, REST DTOs, schema evolution, handoff clarity, tactile visuals, and UX navigation)."
     }
   ]
 }

@@ -1,0 +1,25 @@
+{
+  "id": "discipline-ask-recommended-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "ask-question-recommended-tag",
+  "description": "Block ask_question when first option lacks (Recommended)",
+  "hook": "discipline-guard",
+  "viaSymlink": false,
+  "setup": { "files": {}, "gitInit": false },
+  "payload": {
+    "conversationId": "fx-ask-1",
+    "lastUserInput": "plan",
+    "toolCall": {
+      "name": "ask_question",
+      "args": {
+        "questions": [{ "question": "Choose option", "options": ["Option A", "Option B"] }]
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["\\(Recommended\\)"],
+    "forbidPatterns": []
+  }
+}

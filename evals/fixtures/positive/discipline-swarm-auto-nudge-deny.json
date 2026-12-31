@@ -1,0 +1,26 @@
+{
+  "id": "discipline-swarm-auto-nudge-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "swarm-auto-trigger-threshold",
+  "description": "Block swarm add when skills/swarm/SKILL.md and pre-flight checks were not done (tests discipline-guard hook in mutation proof)",
+  "hook": "discipline-guard",
+  "viaSymlink": false,
+  "setup": {
+    "files": {},
+    "gitInit": false
+  },
+  "payload": {
+    "conversationId": "fx-swarm-1",
+    "lastUserInput": "Run parallel wave",
+    "toolCall": {
+      "name": "swarm",
+      "args": { "action": "add", "name": "worker-a" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["skills/swarm/SKILL.md"],
+    "forbidPatterns": []
+  }
+}
