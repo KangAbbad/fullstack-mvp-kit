@@ -12,12 +12,39 @@ const CORE_ARCH_PATTERNS = [
   /(?:^|\/)packages\/shared\/src\//i,
 ];
 
+const MANUAL_REVIEW_OPT_OUT_RE =
+  /\b(?:manual\s+review|review\s+manual|don'?t\s+merge|do\s+not\s+merge|jangan\s+(?:di-?)?merge|hold\s+(?:the\s+)?merge|tahan\s+merge|tunggu\s+review|leave\s+(?:the\s+)?pr\s+open|biarkan\s+(?:pr\s+)?(?:open|terbuka)|draft\s+(?:pr|only)|buat(?:kan)?\s+draft|hanya\s+(?:buka|buat)\s+pr|only\s+open\s+(?:a\s+|the\s+)?pr|stop\s+after\s+pr|wait\s+for\s+my\s+review)\b/i;
+
+const PR_URL_RE =
+  /https:\/\/github\.com\/[^/\s"'`)]+\/[^/\s"'`)]+\/pull\/(\d+)\b/g;
+
+const MERGED_OUTPUT_RE =
+  /\b(?:Squashed and merged|Merged pull request|Rebased and merged|already merged)\b/i;
+
+const TASK_ID_RE = /task id:\s*([^\s]+)/i;
+const SYSTEM_SENDER_RE = /\bsender=([^\s]+)/;
+const SYSTEM_EXIT_CODE_RE = /Command exited with code (\d+)/;
+
 function readStdinJson() {
   try {
     const raw = readFileSync(0, "utf8").trim();
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
+  }
+}
+
+export function getCurrentBranch(cwd) {
+  if (!cwd) return "";
+  try {
+    return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 2000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
   }
 }
 
@@ -81,30 +108,241 @@ function extractTextFromEntry(entry) {
   return "";
 }
 
-export function readLastAssistantText(transcriptPath) {
-  if (!transcriptPath || !existsSync(transcriptPath)) return "";
+export function readTranscriptEntries(transcriptPath) {
+  if (!transcriptPath || !existsSync(transcriptPath)) return [];
   try {
     const lines = readFileSync(transcriptPath, "utf8").trim().split(/\r?\n/);
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const line = lines[i].trim();
+    const entries = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
       if (!line) continue;
       try {
-        const entry = JSON.parse(line);
-        const text = extractTextFromEntry(entry);
-        if (text) return text;
+        entries.push(JSON.parse(line));
       } catch {
         // Ignore malformed JSONL line.
       }
     }
-    return "";
+    return entries;
   } catch {
-    return "";
+    return [];
   }
+}
+
+function findLastAssistantText(entries) {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const text = extractTextFromEntry(entries[i]);
+    if (text) return text;
+  }
+  return "";
+}
+
+export function readLastAssistantText(transcriptPath) {
+  return findLastAssistantText(readTranscriptEntries(transcriptPath));
+}
+
+function unwrapTranscriptArg(value) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return typeof parsed === "string" ? parsed : trimmed;
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
+function stripHeredocs(commandLine) {
+  return String(commandLine ?? "").replace(
+    /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?\r?\n\2(?=\s|$)/g,
+    "",
+  );
+}
+
+function stripLeadingEnvAssignments(segment) {
+  let rest = String(segment ?? "").trim();
+  while (rest) {
+    const match = rest.match(
+      /^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"])*"|'[^']*'|[^\s;|&]+)\s+/,
+    );
+    if (!match) break;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
+}
+
+function parseGhPrSegments(commandLine) {
+  const cleaned = stripHeredocs(commandLine);
+  const segments = cleaned.split(/\s*(?:&&|\|\||;|\r?\n|\|)\s*/);
+  const commands = [];
+
+  for (const rawSeg of segments) {
+    const seg = stripLeadingEnvAssignments(rawSeg);
+    const match = seg.match(/^gh\s+pr\s+(create|merge|close|checks)\b(.*)$/);
+    if (!match) continue;
+    commands.push({ action: match[1], argsText: match[2] ?? "" });
+  }
+  return commands;
+}
+
+function extractPrNumberFromArgs(argsText, fallbackPr) {
+  const urlMatch = argsText.match(/\/pull\/(\d+)\b/);
+  if (urlMatch) return urlMatch[1];
+
+  const tokens = argsText.trim().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (/^(?:-R|--repo|-F|--body-file|-t|--subject|-b|--body|-A|--author-email|--match-head-commit)$/.test(tok)) {
+      i += 1;
+      continue;
+    }
+    if (tok.startsWith("-")) continue;
+    const clean = tok.replace(/^["'#]+|["']+$/g, "");
+    if (/^\d+$/.test(clean)) return clean;
+  }
+  return fallbackPr ?? "";
+}
+
+function isStagingPrCreate(argsText) {
+  if (/(?:^|\s)--draft(?=\s|$)/.test(argsText)) return false;
+  return /(?:^|\s)(?:--base(?:=|\s+)|-B\s+)["']?staging["']?(?=\s|$)/.test(
+    argsText,
+  );
+}
+
+function extractLastPrNumberFromOutput(text) {
+  let last = "";
+  for (const match of String(text ?? "").matchAll(PR_URL_RE)) {
+    last = match[1];
+  }
+  return last;
+}
+
+export function analyzeStagingPrTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { unmergedStagingPrs: [], mergedStagingCount: 0 };
+  }
+
+  let turnStart = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    const role = String(entry?.role ?? "").toLowerCase();
+    if (type === "USER_INPUT" || role === "user") {
+      turnStart = i + 1;
+      break;
+    }
+  }
+
+  const openedStagingPrs = new Set();
+  const mergedPrs = new Set();
+  const closedPrs = new Set();
+  const failedPrs = new Set();
+  const bgTaskPrMap = new Map();
+  let pendingToolCalls = [];
+
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+
+    if (type === "PLANNER_RESPONSE" && Array.isArray(entry?.tool_calls)) {
+      pendingToolCalls = [...entry.tool_calls];
+      continue;
+    }
+
+    if (type === "SYSTEM_MESSAGE") {
+      const content = String(entry?.content ?? "");
+      const sender = content.match(SYSTEM_SENDER_RE)?.[1];
+      const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
+      if (sender && bgTaskPrMap.has(sender) && exitMatch) {
+        const pr = bgTaskPrMap.get(sender);
+        if (exitMatch[1] !== "0") {
+          failedPrs.add(pr);
+        }
+      }
+      continue;
+    }
+
+    if (type === "GENERIC" && pendingToolCalls.length > 0) {
+      const toolCall = pendingToolCalls.shift();
+      if (toolCall?.name !== "run_command") continue;
+
+      const cmdLine = unwrapTranscriptArg(
+        toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine,
+      );
+      const prCommands = parseGhPrSegments(cmdLine);
+      if (prCommands.length === 0) continue;
+
+      const content = String(entry?.content ?? "");
+      const status = String(entry?.status ?? "").toUpperCase();
+      const exitCode =
+        entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
+      const singleOpenedPr =
+        openedStagingPrs.size === 1 ? [...openedStagingPrs][0] : "";
+
+      for (const cmd of prCommands) {
+        if (cmd.action === "create") {
+          if (isStagingPrCreate(cmd.argsText) && exitCode === 0) {
+            const prNum = extractLastPrNumberFromOutput(content);
+            if (prNum) openedStagingPrs.add(prNum);
+          }
+          continue;
+        }
+
+        const prNum = extractPrNumberFromArgs(cmd.argsText, singleOpenedPr);
+        if (!prNum) continue;
+
+        if (status === "RUNNING") {
+          const taskId = content.match(TASK_ID_RE)?.[1];
+          if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
+            bgTaskPrMap.set(taskId, prNum);
+          }
+          continue;
+        }
+
+        if (cmd.action === "merge") {
+          if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
+            mergedPrs.add(prNum);
+          } else if (
+            status === "ERROR" ||
+            (exitCode !== undefined && exitCode !== 0)
+          ) {
+            failedPrs.add(prNum);
+          }
+        } else if (cmd.action === "close") {
+          if (exitCode === 0) closedPrs.add(prNum);
+        } else if (cmd.action === "checks") {
+          if (
+            status === "ERROR" ||
+            (exitCode !== undefined && exitCode !== 0)
+          ) {
+            failedPrs.add(prNum);
+          }
+        }
+      }
+    }
+  }
+
+  const unmergedStagingPrs = [...openedStagingPrs].filter(
+    (pr) => !mergedPrs.has(pr) && !closedPrs.has(pr) && !failedPrs.has(pr),
+  );
+  const mergedStagingCount = [...openedStagingPrs].filter((pr) =>
+    mergedPrs.has(pr),
+  ).length;
+
+  return { unmergedStagingPrs, mergedStagingCount };
 }
 
 export function evaluateStop(
   input,
-  { changedFiles = [], lastAssistantText = "" } = {},
+  {
+    changedFiles = [],
+    lastAssistantText = "",
+    currentBranch = "",
+    transcriptEntries = [],
+  } = {},
 ) {
   if (input?.terminationReason && input.terminationReason !== "NO_TOOL_CALL") {
     return {};
@@ -112,13 +350,10 @@ export function evaluateStop(
   if (input?.continuationActive === true) {
     return {};
   }
-  if (!Array.isArray(changedFiles) || changedFiles.length === 0) {
-    return {};
-  }
 
-  const normalizedFiles = changedFiles.map((f) =>
-    String(f).replace(/\\/g, "/"),
-  );
+  const normalizedFiles = Array.isArray(changedFiles)
+    ? changedFiles.map((f) => String(f).replace(/\\/g, "/"))
+    : [];
   const reasons = [];
 
   const uiFiles = normalizedFiles.filter(
@@ -158,6 +393,31 @@ export function evaluateStop(
     );
   }
 
+  const allowStagingPrPause =
+    input?.fullyIdle === false ||
+    MANUAL_REVIEW_OPT_OUT_RE.test(String(input?.lastUserInput ?? ""));
+
+  if (!allowStagingPrPause) {
+    const { unmergedStagingPrs, mergedStagingCount } =
+      analyzeStagingPrTurn(transcriptEntries);
+    if (unmergedStagingPrs.length > 0) {
+      const prList = unmergedStagingPrs.map((pr) => `#${pr}`).join(", ");
+      reasons.push(
+        `Staging PR ${prList} was opened in this turn and is still unmerged with no CI watch running in the background. Do not stop to ask the user: watch CI (\`gh pr checks <pr> --watch --fail-fast\` as a single command, letting automatic wakeup resume you), merge with \`gh pr merge <pr> --squash --delete-branch\` once all required checks pass, finish post-merge cleanup, and verify linked issues are closed. Stop only if CI fails, merge conflicts require human judgment, or the user explicitly asked for manual review.`,
+      );
+    } else if (
+      mergedStagingCount > 0 &&
+      currentBranch &&
+      currentBranch !== "staging" &&
+      currentBranch !== "main" &&
+      currentBranch !== "HEAD"
+    ) {
+      reasons.push(
+        `A staging PR was merged in this turn, but the local repository is still on feature branch \`${currentBranch}\`. Complete mandatory post-merge cleanup before finishing: remove any associated worktree, switch to \`staging\`, run \`git fetch --prune\`, fast-forward local \`staging\`, and delete \`${currentBranch}\`.`,
+      );
+    }
+  }
+
   if (reasons.length > 0) {
     return {
       decision: "continue",
@@ -175,10 +435,19 @@ function main() {
       ? payload.cwd
       : process.cwd();
   const changedFiles = getChangedFiles(cwd);
-  const lastAssistantText = readLastAssistantText(payload?.transcriptPath);
+  const currentBranch = getCurrentBranch(cwd);
+  const transcriptEntries = readTranscriptEntries(payload?.transcriptPath);
+  const lastAssistantText = findLastAssistantText(transcriptEntries);
 
   console.log(
-    JSON.stringify(evaluateStop(payload, { changedFiles, lastAssistantText })),
+    JSON.stringify(
+      evaluateStop(payload, {
+        changedFiles,
+        lastAssistantText,
+        currentBranch,
+        transcriptEntries,
+      }),
+    ),
   );
 }
 
