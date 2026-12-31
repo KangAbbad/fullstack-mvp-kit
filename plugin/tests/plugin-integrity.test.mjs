@@ -117,7 +117,7 @@ describe("hooks.json integrity", () => {
       ["swarm-guard", "swarm_wait|swarm", "./hooks/swarm-guard.mjs"],
       [
         "browser-auth-guard",
-        "invoke_subagent|ask_question|read_file|run_command",
+        "invoke_subagent|ask_question|read_file|run_command|call_mcp_tool",
         "./hooks/browser-auth-guard.mjs",
       ],
     ]) {
