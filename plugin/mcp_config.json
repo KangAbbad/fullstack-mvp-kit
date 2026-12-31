@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "setup-wizard": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/mcp/setup-server.mjs", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}

@@ -20,6 +20,11 @@
     "eval:guards": "node evals/run-evals.mjs",
     "eval:guards:mutation": "node evals/run-evals.mjs --verify-mutation",
     "eval:judgment": "node plugin/scripts/eval-judgment.mjs",
-    "eval:skills": "node scripts/eval-skills.mjs"
+    "eval:skills": "node scripts/eval-skills.mjs",
+    "build:mcp-app": "node scripts/build-mcp-app.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "esbuild": "^0.28.2"
   }
 }
