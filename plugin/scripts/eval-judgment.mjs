@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveTypesafeApiKey } from "./secret-store.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
@@ -105,7 +106,10 @@ async function main() {
   const config = JSON.parse(readFileSync(RUBRICS_PATH, "utf8"));
   const rubrics = new Map(config.rubrics.map((r) => [r.id, r]));
   const files = readdirSync(FIXTURES_DIR).filter((f) => f.endsWith(".json")).sort();
-  const apiKey = offline ? undefined : process.env.TYPESAFE_API_KEY;
+  const keyInfo = offline
+    ? { apiKey: "", source: "offline", masked: "" }
+    : resolveTypesafeApiKey();
+  const apiKey = keyInfo.apiKey || undefined;
   const results = [];
   for (const file of files) {
     const fx = JSON.parse(readFileSync(join(FIXTURES_DIR, file), "utf8"));
@@ -131,7 +135,7 @@ async function main() {
   }
   const precision = m.TP + m.FP ? m.TP / (m.TP + m.FP) : null;
   const recall = m.TP + m.FN ? m.TP / (m.TP + m.FN) : null;
-  const summary = { mode: strict ? "strict" : "shadow", offline, ...m, precision, recall, totalLatencyMs: latency, inputTokens: inTok, outputTokens: outTok, mismatches };
+  const summary = { mode: strict ? "strict" : "shadow", offline, apiKeySource: keyInfo.source, ...m, precision, recall, totalLatencyMs: latency, inputTokens: inTok, outputTokens: outTok, mismatches };
   if (json) {
     console.log(JSON.stringify({ summary, results }, null, 2));
   } else {

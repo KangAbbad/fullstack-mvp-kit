@@ -6,6 +6,7 @@
   "description": "Standalone Antigravity consistency kit for greenfield engineering projects: always-on delivery rules, deterministic safety hooks, tactile UI design, API/data/docs standards, GitHub Issues handoff breakdown, and quota-aware /swarm orchestration.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
+    "Open Fullstack MVP Kit Setup to configure Jev API key and inspect policy guards",
     "Bootstrap a new greenfield app specification with mobile-first per-role ergonomics and tactile UI design",
     "Break down the approved feature specification into parallel wave handoff files and GitHub Issues",
     "Run /swarm on the handoff waves with dual-pool quota balancing and strict Tier 1 approval"
