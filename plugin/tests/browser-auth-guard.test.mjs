@@ -378,6 +378,229 @@ describe("browser-auth-guard", () => {
       assert.equal(result.decision, "allow");
     });
 
+    it("unblocks external_platform on follow-up turn without /browser after ask_question (no deadlock)", () => {
+      const lastUserInput = "Gunakan built in browser bukan playwright";
+      const prompt =
+        "Open https://docs.google.com/presentation/d/abc/edit. If Google asks you to sign in, pause immediately.";
+
+      // PreInvocation clears state because this follow-up turn has no /browser
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-followup-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-followup-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /external platform \(docs\.google\.com\)/i);
+
+      handlePreToolUse({
+        conversationId: "conv-followup-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "ask_question",
+          args: { questions: [] },
+        },
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-followup-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("allows proactive ask_question before first browser call on follow-up turn without /browser", () => {
+      const lastUserInput = "Lanjutkan di built-in browser";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-proactive-ask",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      handlePreToolUse({
+        conversationId: "conv-proactive-ask",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "ask_question",
+          args: { questions: [] },
+        },
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-proactive-ask",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt:
+              "Open https://docs.google.com/presentation/d/abc/edit. If asked to sign in, pause.",
+          },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("unblocks app_local on follow-up turn without /browser after repo env search", () => {
+      const lastUserInput = "Coba cek lagi lewat panel browser";
+      const prompt = "Open http://localhost:3760/deliveries and test Drawer";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-followup-local",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-followup-local",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /Autonomously search the repository first/i);
+
+      handlePreToolUse({
+        conversationId: "conv-followup-local",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "read_file",
+          args: { Path: "/repo/.env.local" },
+        },
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-followup-local",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("reclassifies URL-less /browser request to external_platform when subagent prompt targets only external host", () => {
+      const lastUserInput =
+        "Semua yang tidak bisa dilakukan via API/CLI, gunakan /browser interaktif.";
+      const prompt =
+        "Open https://docs.google.com/presentation/d/abc/edit. If Google asks you to sign in, pause.";
+
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-reclassify-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-reclassify-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /external platform \(docs\.google\.com\)/i);
+
+      handlePreToolUse({
+        conversationId: "conv-reclassify-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "ask_question",
+          args: { questions: [] },
+        },
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-reclassify-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: prompt },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("reclassifies URL-less /browser request to no_auth_signal for external public site without auth cues", () => {
+      const lastUserInput = "Gunakan /browser untuk membaca referensi";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-reclassify-public",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-reclassify-public",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open https://developer.mozilla.org/en-US/docs/Web/API",
+          },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
+    });
+
+    it("keeps app_local strict when subagent prompt references both localhost and an external docs URL", () => {
+      const lastUserInput = "Gunakan /browser untuk uji aplikasi";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-mixed-hosts",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-mixed-hosts",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt:
+              "Open http://localhost:3760/deliveries and compare layout behavior against https://developer.mozilla.org",
+          },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /Autonomously search the repository first/i);
+    });
+
     it("works end-to-end over CLI stdin/stdout JSON contract", () => {
       const pre = runHookCli({
         hookEventName: "PreInvocation",

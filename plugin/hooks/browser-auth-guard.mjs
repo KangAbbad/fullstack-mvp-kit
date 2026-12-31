@@ -313,6 +313,7 @@ export function handlePreToolUse(payload, options = {}) {
   const toolName = String(payload?.toolCall?.name ?? "");
   const args = payload?.toolCall?.args ?? {};
   const lastUserInput = String(payload?.lastUserInput ?? "");
+  const conversationId = String(payload?.conversationId ?? "");
   const promptHash = hashPrompt(lastUserInput);
   const stateFile =
     options.stateFile ?? getStateFilePath(payload?.artifactDirectoryPath);
@@ -321,20 +322,36 @@ export function handlePreToolUse(payload, options = {}) {
   const activeState =
     existing &&
     existing.promptHash === promptHash &&
-    existing.conversationId === String(payload?.conversationId ?? "")
+    existing.conversationId === conversationId
       ? existing
       : null;
 
   if (toolName === "ask_question") {
-    if (activeState) {
-      writeState(stateFile, { ...activeState, askedUser: true });
-    }
+    const baseState = activeState ?? {
+      conversationId,
+      promptHash,
+      classification: null,
+      needsAuth: false,
+      externalHosts: [],
+      searchedRepoEnv: false,
+      askedUser: false,
+    };
+    writeState(stateFile, { ...baseState, askedUser: true });
     return { decision: "allow" };
   }
 
   if (toolName === "read_file" || toolName === "run_command") {
-    if (activeState && isRepoEnvSearchToolCall(toolName, args)) {
-      writeState(stateFile, { ...activeState, searchedRepoEnv: true });
+    if (isRepoEnvSearchToolCall(toolName, args)) {
+      const baseState = activeState ?? {
+        conversationId,
+        promptHash,
+        classification: null,
+        needsAuth: false,
+        externalHosts: [],
+        searchedRepoEnv: false,
+        askedUser: false,
+      };
+      writeState(stateFile, { ...baseState, searchedRepoEnv: true });
     }
     return { decision: "allow" };
   }
@@ -348,11 +365,40 @@ export function handlePreToolUse(payload, options = {}) {
     return { decision: "allow" };
   }
 
-  let effective = activeState;
+  const promptText = String(args?.Prompt ?? args?.prompt ?? "");
+  const combinedText = `${lastUserInput}\n${promptText}`;
+  const knownHosts =
+    options.workspaceHosts ??
+    collectWorkspaceHosts(payload?.cwd, payload?.workspacePaths);
+
+  let effective =
+    activeState && activeState.classification ? activeState : null;
+
+  if (effective && effective.classification === "app_local") {
+    const promptHosts = extractHosts(promptText);
+    const hasPromptExternal = promptHosts.some(
+      (host) => !hostMatchesWorkspace(host, knownHosts),
+    );
+    const hasPromptWorkspace = promptHosts.some((host) =>
+      hostMatchesWorkspace(host, knownHosts),
+    );
+    if (hasPromptExternal && !hasPromptWorkspace) {
+      const analysis = classifyBrowserRequest(combinedText, {
+        cwd: payload?.cwd,
+        workspacePaths: payload?.workspacePaths,
+        workspaceHosts: knownHosts,
+      });
+      effective = {
+        ...effective,
+        classification: analysis.classification,
+        needsAuth: analysis.needsAuth,
+        externalHosts: analysis.externalHosts,
+      };
+    }
+  }
+
   if (!effective) {
     // Fallback when invoked without a matching PreInvocation state (e.g. unit call or follow-up prompt).
-    const promptText = String(args?.Prompt ?? args?.prompt ?? "");
-    const combinedText = `${lastUserInput}\n${promptText}`;
     const shouldInspect =
       hasBrowserSlashCommand(lastUserInput) ||
       hasAuthSignal(promptText) ||
@@ -362,16 +408,16 @@ export function handlePreToolUse(payload, options = {}) {
     const analysis = classifyBrowserRequest(combinedText, {
       cwd: payload?.cwd,
       workspacePaths: payload?.workspacePaths,
-      workspaceHosts: options.workspaceHosts,
+      workspaceHosts: knownHosts,
     });
     effective = {
-      conversationId: String(payload?.conversationId ?? ""),
+      conversationId,
       promptHash,
       classification: analysis.classification,
       needsAuth: analysis.needsAuth,
       externalHosts: analysis.externalHosts,
-      searchedRepoEnv: false,
-      askedUser: false,
+      searchedRepoEnv: Boolean(activeState?.searchedRepoEnv),
+      askedUser: Boolean(activeState?.askedUser),
     };
   }
 
@@ -381,6 +427,7 @@ export function handlePreToolUse(payload, options = {}) {
 
   if (effective.classification === "external_platform") {
     if (!effective.askedUser) {
+      writeState(stateFile, effective);
       const target =
         effective.externalHosts?.length > 0
           ? ` (${effective.externalHosts.join(", ")})`
@@ -395,6 +442,7 @@ export function handlePreToolUse(payload, options = {}) {
 
   if (effective.classification === "app_local") {
     if (!effective.searchedRepoEnv) {
+      writeState(stateFile, effective);
       return {
         decision: "deny",
         reason:
