@@ -1,0 +1,36 @@
+{
+  "id": "safety-commit-with-refs-allow",
+  "layer": "L1",
+  "category": "negative",
+  "rule": "workflow-commit-refs-issue",
+  "description": "Allow git commit on GitHub-origin feature branch with staged High Expected Pain file when Refs #N is present",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "plugin/hooks/safety-guard.mjs": "// base\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/x",
+    "gitOriginUrl": "git@github.com:acme/app.git",
+    "gitStagedFiles": {
+      "plugin/hooks/safety-guard.mjs": "// updated\n"
+    },
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "git commit -m \"feat: update guard\" -m \"Refs #42\""
+      }
+    }
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

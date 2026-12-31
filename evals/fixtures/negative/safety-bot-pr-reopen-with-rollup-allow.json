@@ -1,0 +1,30 @@
+{
+  "id": "safety-bot-pr-reopen-with-rollup-allow",
+  "layer": "L1",
+  "category": "negative",
+  "rule": "git-bot-pr-status-rollup-before-reopen",
+  "description": "Allow gh pr reopen when statusCheckRollup was inspected in the same command chain",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": false,
+    "gitBranch": "staging",
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "gh pr view 99 --repo acme/app --json statusCheckRollup && GH_TOKEN=tok gh pr reopen 99 --repo acme/app"
+      }
+    }
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

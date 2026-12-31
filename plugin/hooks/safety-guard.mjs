@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { execFileSync, execSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 
 function readStdinJson() {
   try {
@@ -291,7 +292,115 @@ function resolveInlineGhToken(words, cwd) {
   return undefined
 }
 
-function checkSegment({ cleaned, words }, cwd, exportedGhToken = false) {
+const HIGH_PAIN_STAGED_RE =
+  /(?:^|\/)(?:apps\/api\/drizzle\/.*\.sql$|apps\/api\/src\/db\/(?:schema|rls)\.ts$|apps\/api\/src\/middleware\/auth\.ts$|apps\/(?:api|web)\/wrangler\.jsonc$|plugin\/hooks\/|plugin\/policy\/|\.github\/workflows\/)/i
+const ISSUE_LINK_RE = /\b(?:Refs|Closes|Fixes|Resolves)\s+#\d+\b|\bNo-Issue:\s*\S+/i
+const BOT_PR_BRANCH_RE = /^(?:release-please--|chore\/sync-main-to-staging$)/
+
+function getStagedFiles(cwd) {
+  if (!cwd) return []
+  try {
+    const out = execSync('git diff --cached --name-only', {
+      cwd,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    })
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.trim().replace(/\\/g, '/'))
+      .filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+function collectCommitMessages(words) {
+  const msgs = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    if (w === '-m' || w === '--message') {
+      if (words[i + 1] !== undefined) {
+        msgs.push(words[i + 1])
+        i++
+      }
+    } else if (w.startsWith('--message=')) {
+      msgs.push(w.slice('--message='.length))
+    } else if (w.startsWith('-m') && w.length > 2 && !w.startsWith('--')) {
+      msgs.push(w.slice(2))
+    }
+  }
+  return msgs
+}
+
+function extractGhPrSelector(words, actionWord) {
+  const idx = words.indexOf(actionWord)
+  if (idx === -1) return '*'
+  const valueFlags = new Set([
+    '--repo',
+    '-R',
+    '--json',
+    '--jq',
+    '-q',
+    '--template',
+    '-t',
+    '--comment',
+    '-c',
+  ])
+  for (let i = idx + 1; i < words.length; i++) {
+    const w = words[i]
+    if (valueFlags.has(w)) {
+      i++
+      continue
+    }
+    if (w.startsWith('-')) continue
+    const clean = w.replace(/^#/, '')
+    const urlMatch = clean.match(/\/pull\/(\d+)\b/)
+    return urlMatch ? urlMatch[1] : clean
+  }
+  return '*'
+}
+
+function getSafetyStatePath(artifactDirectoryPath) {
+  const base =
+    typeof artifactDirectoryPath === 'string' && artifactDirectoryPath.trim()
+      ? artifactDirectoryPath.trim()
+      : tmpdir()
+  return join(base, 'scratch', '.safety-guard-state.json')
+}
+
+function readRollupState(stateFile, conversationId) {
+  if (!conversationId || !stateFile || !existsSync(stateFile)) return new Set()
+  try {
+    const data = JSON.parse(readFileSync(stateFile, 'utf8'))
+    if (data?.conversationId === conversationId && Array.isArray(data?.checkedRollupPrs)) {
+      return new Set(data.checkedRollupPrs)
+    }
+  } catch {
+    // Ignore malformed state file.
+  }
+  return new Set()
+}
+
+function writeRollupState(stateFile, conversationId, prsSet) {
+  if (!conversationId || !stateFile) return
+  try {
+    mkdirSync(dirname(stateFile), { recursive: true })
+    writeFileSync(
+      stateFile,
+      JSON.stringify({ conversationId, checkedRollupPrs: [...prsSet] }),
+      'utf8',
+    )
+  } catch {
+    // Best-effort state persistence.
+  }
+}
+
+function checkSegment(
+  { cleaned, words },
+  cwd,
+  exportedGhToken = false,
+  { checkedRollupPrs = new Set(), hasChainedReopen = false } = {},
+) {
   // 1. Block bulk git add (-A, --all, or bare ".")
   if (new RegExp(`${G}add\\b.*(\\s+-A\\b|\\s+--all\\b|\\s+\\.${END})`).test(cleaned)) {
     return {
@@ -533,10 +642,91 @@ function checkSegment({ cleaned, words }, cwd, exportedGhToken = false) {
     }
   }
 
+  // 12. Require Refs #N on High Expected Pain or multi-file feature commits in GitHub repos
+  if (new RegExp(`${G}commit${END}`).test(cleaned)) {
+    const dir = gitTargetDir(words, cwd)
+    const originRepo = getOriginRepo(dir)
+    const branch = currentBranch(dir)
+    const isProtectedOrBotBranch =
+      !branch || branch === 'main' || branch === 'staging' || BOT_PR_BRANCH_RE.test(branch)
+    const commitMsgs = collectCommitMessages(words)
+    if (originRepo && !isProtectedOrBotBranch && commitMsgs.length > 0) {
+      const fullMsg = commitMsgs.join('\n')
+      if (!ISSUE_LINK_RE.test(fullMsg)) {
+        const staged = getStagedFiles(dir)
+        const hasHighPainStaged = staged.some((f) => HIGH_PAIN_STAGED_RE.test(f))
+        if (staged.length >= 3 || hasHighPainStaged) {
+          return {
+            decision: 'deny',
+            reason: `Blocked by safety-guard hook: commit on \`${originRepo.slug}\` touches High Expected Pain or multi-file work (${staged.length} staged file(s)) without \`Refs #N\`. Link an open GitHub Issue with \`Refs #N\` (or pass \`No-Issue: <reason>\` for explicit Low Expected Pain).`,
+          }
+        }
+      }
+    }
+  }
+
+  // 13. Require issue linkage in non-draft staging PR body/body-file when provided
+  if (/\bgh\s+pr\s+create\b/.test(cleaned)) {
+    const base = optValue(words, '--base', '-B')
+    const isDraft = words.some((w) => w === '--draft' || w === '-d')
+    const headOpt = optValue(words, '--head', '-H')
+    const head = (headOpt ?? currentBranch(cwd)).replace(/^[^:]+:/, '')
+    if (base === 'staging' && !isDraft && !BOT_PR_BRANCH_RE.test(head)) {
+      const inlineBody = optValue(words, '--body', '-b')
+      const bodyFile = optValue(words, '--body-file', '-F')
+      let bodyText = null
+      if (inlineBody !== undefined) {
+        bodyText = inlineBody
+      } else if (bodyFile !== undefined) {
+        const resolvedBody = resolve(cwd, bodyFile)
+        if (existsSync(resolvedBody)) {
+          try {
+            bodyText = readFileSync(resolvedBody, 'utf8')
+          } catch {
+            bodyText = null
+          }
+        }
+      }
+      if (bodyText !== null && !ISSUE_LINK_RE.test(bodyText)) {
+        return {
+          decision: 'deny',
+          reason:
+            'Blocked by safety-guard hook: non-draft PR to `staging` must reference a GitHub Issue (`Closes #N`, `Fixes #N`, `Resolves #N`, or `Refs #N`) in its body (or include `No-Issue: <reason>` for explicit Low Expected Pain).',
+        }
+      }
+    }
+  }
+
+  // 14. Require statusCheckRollup inspection before reopening a PR (or closing a bot PR to reopen)
+  if (/\bgh\s+pr\s+reopen\b/.test(cleaned)) {
+    const pr = extractGhPrSelector(words, 'reopen')
+    if (!checkedRollupPrs.has(pr) && !checkedRollupPrs.has('*')) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by safety-guard hook: inspect `gh pr view <pr> --json statusCheckRollup` before reopening a PR to trigger CI, and reopen only when `statusCheckRollup` is empty.',
+      }
+    }
+  }
+  if (/\bgh\s+pr\s+close\b/.test(cleaned)) {
+    const pr = extractGhPrSelector(words, 'close')
+    if (
+      (hasChainedReopen || BOT_PR_BRANCH_RE.test(pr)) &&
+      !checkedRollupPrs.has(pr) &&
+      !checkedRollupPrs.has('*')
+    ) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by safety-guard hook: inspect `gh pr view <pr> --json statusCheckRollup` before closing a bot PR to reopen it for CI (never close and reopen while checks are queued or running).',
+      }
+    }
+  }
+
   return null
 }
 
-function checkCommand(commandLine, cwd) {
+function checkCommand(commandLine, cwd, { conversationId = '', artifactDirectoryPath = '' } = {}) {
   const segments = parseSegments(commandLine)
   const combinedCleaned = segments.map((s) => s.cleaned).join(' ')
   if (/\b(?:while|until)\b[\s\S]*?\bsleep\b/.test(combinedCleaned)) {
@@ -546,6 +736,11 @@ function checkCommand(commandLine, cwd) {
         'Blocked by safety-guard hook: reactive delegation forbids polling with shell `sleep` loops. End your turn to wake reactively or use `schedule`.',
     }
   }
+
+  const stateFile = getSafetyStatePath(artifactDirectoryPath)
+  const checkedRollupPrs = readRollupState(stateFile, conversationId)
+  let rollupDirty = false
+  const hasChainedReopen = segments.some((s) => /\bgh\s+pr\s+reopen\b/.test(s.cleaned))
 
   let ask = null
   let effectiveCwd = cwd
@@ -562,9 +757,22 @@ function checkCommand(commandLine, cwd) {
       exportedGhToken = true
       continue
     }
-    const r = checkSegment(seg, effectiveCwd, exportedGhToken)
+    if (/\bgh\s+pr\s+view\b/.test(seg.cleaned)) {
+      const jsonOpt = optValue(seg.words, '--json') ?? ''
+      if (/\bstatusCheckRollup\b/.test(jsonOpt)) {
+        checkedRollupPrs.add(extractGhPrSelector(seg.words, 'view'))
+        rollupDirty = true
+      }
+    }
+    const r = checkSegment(seg, effectiveCwd, exportedGhToken, {
+      checkedRollupPrs,
+      hasChainedReopen,
+    })
     if (r?.decision === 'deny') return r
     if (r && !ask) ask = r
+  }
+  if (rollupDirty) {
+    writeRollupState(stateFile, conversationId, checkedRollupPrs)
   }
   return ask ?? { decision: 'allow' }
 }
@@ -580,5 +788,8 @@ if (toolName && toolName !== 'run_command') {
   process.exit(0)
 }
 
-const result = checkCommand(String(commandLine), cwd)
+const result = checkCommand(String(commandLine), cwd, {
+  conversationId: String(payload?.conversationId ?? ''),
+  artifactDirectoryPath: String(payload?.artifactDirectoryPath ?? ''),
+})
 console.log(JSON.stringify(result))

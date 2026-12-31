@@ -1,0 +1,36 @@
+{
+  "id": "safety-commit-missing-refs-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "workflow-commit-refs-issue",
+  "description": "Block git commit on GitHub-origin feature branch with staged High Expected Pain file and no Refs #N",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "plugin/hooks/safety-guard.mjs": "// base\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/x",
+    "gitOriginUrl": "git@github.com:acme/app.git",
+    "gitStagedFiles": {
+      "plugin/hooks/safety-guard.mjs": "// updated\n"
+    },
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "git commit -m \"feat: update guard\""
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["Refs #N", "acme/app"],
+    "forbidPatterns": []
+  }
+}

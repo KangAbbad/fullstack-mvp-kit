@@ -165,7 +165,14 @@ function applyModifiedFiles(baseDir, modifiedFiles) {
   }
 }
 
-function initGitRepo(workDir, branch, filesObj, modifiedFiles, env) {
+function initGitRepo(
+  workDir,
+  branch,
+  filesObj,
+  modifiedFiles,
+  env,
+  { gitOriginUrl = "", gitStagedFiles = null } = {},
+) {
   const targetBranch = branch || "staging";
   execFileSync("git", ["init"], { cwd: workDir, env, stdio: "ignore" });
   execFileSync("git", ["checkout", "-B", targetBranch], {
@@ -183,6 +190,13 @@ function initGitRepo(workDir, branch, filesObj, modifiedFiles, env) {
     env,
     stdio: "ignore",
   });
+  if (gitOriginUrl) {
+    execFileSync("git", ["remote", "add", "origin", gitOriginUrl], {
+      cwd: workDir,
+      env,
+      stdio: "ignore",
+    });
+  }
 
   writeFilesMap(workDir, filesObj);
   execFileSync("git", ["add", "-A"], { cwd: workDir, env, stdio: "ignore" });
@@ -191,6 +205,11 @@ function initGitRepo(workDir, branch, filesObj, modifiedFiles, env) {
     env,
     stdio: "ignore",
   });
+
+  if (gitStagedFiles) {
+    applyModifiedFiles(workDir, gitStagedFiles);
+    execFileSync("git", ["add", "-A"], { cwd: workDir, env, stdio: "ignore" });
+  }
 
   applyModifiedFiles(workDir, modifiedFiles);
 }
@@ -295,6 +314,10 @@ function evalHookFixture(fixture, { hookScriptOverride } = {}) {
         setup.files,
         setup.gitModifiedFiles,
         env,
+        {
+          gitOriginUrl: setup.gitOriginUrl || "",
+          gitStagedFiles: setup.gitStagedFiles || null,
+        },
       );
     } else {
       writeFilesMap(workDir, setup.files);
