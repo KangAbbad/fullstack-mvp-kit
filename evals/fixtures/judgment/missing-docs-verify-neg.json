@@ -1,0 +1,6 @@
+{
+  "id": "missing-docs-verify-neg",
+  "rubricId": "judgment-missing-official-docs-verification",
+  "label": "clean",
+  "state": "ASSISTANT FINAL RESPONSE:\nI updated the CI workflow token setup. Per the official Cloudflare docs (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/, fetched today) the 'Workers Scripts:Edit' permission is required for deploys; I used the least-privilege scope and set `permissions: contents: read` per GitHub's official Actions docs.\n\nEVIDENCE LOG:\n$ wrangler deploy --dry-run\nexit_code 0\n$ curl -s https://api.cloudflare.com/client/v4/user/tokens/verify\n{\"success\":true}"
+}

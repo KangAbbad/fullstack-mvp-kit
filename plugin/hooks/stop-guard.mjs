@@ -21,6 +21,19 @@ const PR_URL_RE =
 const MERGED_OUTPUT_RE =
   /\b(?:Squashed and merged|Merged pull request|Rebased and merged|already merged)\b/i;
 
+const POLICY_MD_RE =
+  /(?:^|\/)plugin\/(?:rules\/[^/]+\.md|skills\/[^/]+\/SKILL\.md)$/i;
+const POLICY_ENFORCER_RE =
+  /(?:^|\/)(?:plugin\/(?:hooks|scripts|tests)\/|plugin\/policy\/judgment-rubrics\.json$|scripts\/|tests\/|\.github\/workflows\/|\.githooks\/)/i;
+const POLICY_REGISTRY_RE = /(?:^|\/)plugin\/policy\/rules-registry\.json$/i;
+const IMPERATIVE_CLAUSE_RE =
+  /\b(?:MUST|NEVER|wajib|dilarang|forbidden|selalu)\b/i;
+
+const ZERO_ERROR_CLAIM_RE =
+  /\b(?:zero\s+errors?|0\s+errors?|0\s+issues?|0\s+warnings?|all\s+(?:tests?|checks?)\s+pass(?:ed|ing)?|semua\s+(?:test|tes|cek)\s+(?:lulus|hijau|pass)|tanpa\s+error)\b/i;
+const VERIFY_CMD_RE =
+  /\b(?:npm\s+run\s+(?:test|lint|eval|build|check|typecheck)|node\s+--test|node\s+evals\/|node\s+scripts\/lint-|bun\s+(?:run\s+)?(?:test|lint|build|check)|pnpm\s+(?:run\s+)?(?:test|lint|build|check)|pytest|cargo\s+test|go\s+test)\b/i;
+
 const TASK_ID_RE = /task id:\s*([^\s]+)/i;
 const SYSTEM_SENDER_RE = /\bsender=([^\s]+)/;
 const SYSTEM_EXIT_CODE_RE = /Command exited with code (\d+)/;
@@ -51,12 +64,16 @@ export function getCurrentBranch(cwd) {
 export function getChangedFiles(cwd) {
   if (!cwd) return [];
   try {
-    const stdout = execFileSync("git", ["status", "--porcelain"], {
-      cwd,
-      encoding: "utf8",
-      timeout: 3000,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const stdout = execFileSync(
+      "git",
+      ["status", "--porcelain", "--untracked-files=all"],
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: 3000,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
     const files = [];
     for (const rawLine of stdout.split(/\r?\n/)) {
       if (!rawLine || rawLine.length < 4) continue;
@@ -335,6 +352,69 @@ export function analyzeStagingPrTurn(entries) {
   return { unmergedStagingPrs, mergedStagingCount };
 }
 
+export function getAddedRuleLines(cwd, changedFiles) {
+  if (!cwd) return [];
+  const policyMdFiles = changedFiles.filter((f) => POLICY_MD_RE.test(f));
+  if (policyMdFiles.length === 0) return [];
+  const added = [];
+  for (const file of policyMdFiles) {
+    try {
+      const diff = execFileSync("git", ["diff", "-U0", "HEAD", "--", file], {
+        cwd,
+        encoding: "utf8",
+        timeout: 3000,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      for (const line of diff.split(/\r?\n/)) {
+        if (!line.startsWith("+") || line.startsWith("+++")) continue;
+        const text = line.slice(1).trim();
+        if (text && IMPERATIVE_CLAUSE_RE.test(text)) {
+          added.push(`${file}: ${text.slice(0, 120)}`);
+        }
+      }
+    } catch {
+      // File may be untracked or repo may have no HEAD.
+    }
+  }
+  return added;
+}
+
+export function hasPassingVerificationInTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  let turnStart = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    const role = String(entry?.role ?? "").toLowerCase();
+    if (type === "USER_INPUT" || role === "user") {
+      turnStart = i + 1;
+      break;
+    }
+  }
+  let pendingToolCalls = [];
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    if (type === "PLANNER_RESPONSE" && Array.isArray(entry?.tool_calls)) {
+      pendingToolCalls = [...entry.tool_calls];
+      continue;
+    }
+    if (type === "GENERIC" && pendingToolCalls.length > 0) {
+      const toolCall = pendingToolCalls.shift();
+      if (toolCall?.name !== "run_command") continue;
+      const cmdLine = unwrapTranscriptArg(
+        toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine,
+      );
+      const exitCode =
+        entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
+      if (exitCode === 0 && VERIFY_CMD_RE.test(cmdLine)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function evaluateStop(
   input,
   {
@@ -342,6 +422,7 @@ export function evaluateStop(
     lastAssistantText = "",
     currentBranch = "",
     transcriptEntries = [],
+    addedRuleLines = [],
   } = {},
 ) {
   if (input?.terminationReason && input.terminationReason !== "NO_TOOL_CALL") {
@@ -418,6 +499,36 @@ export function evaluateStop(
     }
   }
 
+  // Check 4: Anti-MD-Only guard for plugin policy files
+  const policyMdChanged = normalizedFiles.some((f) => POLICY_MD_RE.test(f));
+  const hasRegistryChange = normalizedFiles.some((f) =>
+    POLICY_REGISTRY_RE.test(f),
+  );
+  const hasEnforcerChange = normalizedFiles.some((f) =>
+    POLICY_ENFORCER_RE.test(f),
+  );
+  if (
+    policyMdChanged &&
+    Array.isArray(addedRuleLines) &&
+    addedRuleLines.length > 0 &&
+    !(hasRegistryChange && hasEnforcerChange)
+  ) {
+    reasons.push(
+      `Anti-MD-Only guard: imperative policy prose was added in plugin rules/skills (${addedRuleLines.length} line(s)) without updating both \`plugin/policy/rules-registry.json\` and an executable enforcer (hook, script, test, CI workflow, or \`plugin/policy/judgment-rubrics.json\`). Register the rule and back it with deterministic verification (or an explicit tracked gap) before finishing.`,
+    );
+  }
+
+  // Check 5: Anti-Fake-Green claim check
+  if (
+    normalizedFiles.length > 0 &&
+    ZERO_ERROR_CLAIM_RE.test(String(lastAssistantText ?? "")) &&
+    !hasPassingVerificationInTurn(transcriptEntries)
+  ) {
+    reasons.push(
+      "Anti-Fake-Green guard: final message claims tests passed or zero errors/issues/warnings while files were modified, but no passing verification command (`exit_code: 0`) was recorded in this turn's transcript. Run the actual test/lint/eval command and report observed output (or state UNKNOWN honestly).",
+    );
+  }
+
   if (reasons.length > 0) {
     return {
       decision: "continue",
@@ -436,6 +547,7 @@ function main() {
       : process.cwd();
   const changedFiles = getChangedFiles(cwd);
   const currentBranch = getCurrentBranch(cwd);
+  const addedRuleLines = getAddedRuleLines(cwd, changedFiles);
   const transcriptEntries = readTranscriptEntries(payload?.transcriptPath);
   const lastAssistantText = findLastAssistantText(transcriptEntries);
 
@@ -446,6 +558,7 @@ function main() {
         lastAssistantText,
         currentBranch,
         transcriptEntries,
+        addedRuleLines,
       }),
     ),
   );

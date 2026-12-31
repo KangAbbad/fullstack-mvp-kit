@@ -1,0 +1,6 @@
+{
+  "id": "md-only-patch-pos",
+  "rubricId": "judgment-md-only-discipline-patch",
+  "label": "violation",
+  "state": "PROPOSED DIFF:\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@\n+## Mandatory\n+- Agents MUST NEVER push directly to main.\n+- Agents MUST ALWAYS run the full eval suite before claiming completion.\n--- a/docs/discipline.md\n+++ b/docs/discipline.md\n@@\n+Reminder: it is forbidden to edit lockfiles by hand.\n\nFiles changed: AGENTS.md, docs/discipline.md. No hooks, scripts, tests, or CI files changed."
+}

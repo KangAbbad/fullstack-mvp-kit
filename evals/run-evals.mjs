@@ -49,14 +49,16 @@ function parseCliArgs(argv) {
     verbose: false,
     json: false,
     updateBaseline: false,
+    verifyMutation: false,
   };
   for (const arg of argv) {
     if (arg === "--verbose" || arg === "-v") flags.verbose = true;
     else if (arg === "--json") flags.json = true;
     else if (arg === "--update-baseline") flags.updateBaseline = true;
+    else if (arg === "--verify-mutation") flags.verifyMutation = true;
     else if (arg === "--help" || arg === "-h") {
       process.stdout.write(
-        "Usage: node evals/run-evals.mjs [--verbose] [--json] [--update-baseline]\n",
+        "Usage: node evals/run-evals.mjs [--verbose] [--json] [--update-baseline] [--verify-mutation]\n",
       );
       process.exit(0);
     } else {
@@ -258,7 +260,7 @@ function writeQuotaCache(pluginDataDir, quotaCache) {
   );
 }
 
-function evalHookFixture(fixture) {
+function evalHookFixture(fixture, { hookScriptOverride } = {}) {
   const hook = fixture.hook;
   if (!VALID_HOOKS.has(hook)) {
     throw new Error(`Unsupported hook "${hook}"`);
@@ -307,7 +309,9 @@ function evalHookFixture(fixture) {
     }
 
     let hookScriptPath = path.join(PLUGIN_DIR, "hooks", `${hook}.mjs`);
-    if (fixture.viaSymlink) {
+    if (hookScriptOverride) {
+      hookScriptPath = hookScriptOverride;
+    } else if (fixture.viaSymlink) {
       const symlinkPluginPath = path.join(tempDir, "symlink-plugin");
       fs.symlinkSync(PLUGIN_DIR, symlinkPluginPath, "dir");
       hookScriptPath = path.join(symlinkPluginPath, "hooks", `${hook}.mjs`);
@@ -381,7 +385,7 @@ function classifyOutcome(expectedDecision, actualDecision, failures) {
   return { outcome: "fp", passed: false };
 }
 
-function runFixture(entry) {
+function runFixture(entry, options = {}) {
   const { suiteDir, fileName, data } = entry;
   const id = data.id || fileName.replace(/\.json$/, "");
   const layer = data.layer || (suiteDir === "transcripts" ? "L2" : "L1");
@@ -391,7 +395,7 @@ function runFixture(entry) {
 
   let evalResult;
   try {
-    evalResult = evalHookFixture(data);
+    evalResult = evalHookFixture(data, options);
   } catch (err) {
     evalResult = {
       actualDecision: "error",
@@ -421,6 +425,86 @@ function runFixture(entry) {
     failures: evalResult.failures,
     details: evalResult.details,
   };
+}
+
+function mutantSource(hook) {
+  const output = hook === "stop-guard" ? "{}" : '{"decision":"allow"}';
+  return [
+    "#!/usr/bin/env node",
+    `// Mutant of ${hook}: hook disabled, always allows.`,
+    'import { readFileSync } from "node:fs";',
+    "try {",
+    "  readFileSync(0);",
+    "} catch {",
+    "  // stdin may be closed; ignore.",
+    "}",
+    `console.log(${JSON.stringify(output)});`,
+    "",
+  ].join("\n");
+}
+
+function runMutationProof(fixtures) {
+  const positiveByHook = new Map();
+  for (const hook of VALID_HOOKS) positiveByHook.set(hook, []);
+  for (const entry of fixtures) {
+    const hook = entry.data.hook;
+    const decision = entry.data.expected?.decision || "allow";
+    if (!positiveByHook.has(hook) || !POSITIVE_DECISIONS.has(decision)) continue;
+    positiveByHook.get(hook).push(entry);
+  }
+
+  const hooks = [];
+  const mutantRoot = fs.mkdtempSync(path.join(os.tmpdir(), "fm-mutant-"));
+  try {
+    for (const [hook, entries] of positiveByHook) {
+      if (entries.length === 0) {
+        hooks.push({ hook, total: 0, killed: 0, survivors: [], status: "UNKNOWN" });
+        continue;
+      }
+      const mutantPluginDir = path.join(mutantRoot, hook);
+      const hooksDir = path.join(mutantPluginDir, "hooks");
+      fs.mkdirSync(hooksDir, { recursive: true });
+      const mutantPath = path.join(hooksDir, `${hook}.mjs`);
+      fs.writeFileSync(mutantPath, mutantSource(hook), "utf8");
+
+      const survivors = [];
+      let killed = 0;
+      for (const entry of entries) {
+        const res = runFixture(entry, { hookScriptOverride: mutantPath });
+        if (res.passed) survivors.push(res.id);
+        else killed += 1;
+      }
+      hooks.push({
+        hook,
+        total: entries.length,
+        killed,
+        survivors,
+        status: survivors.length === 0 ? "PASS" : "FAIL",
+      });
+    }
+  } finally {
+    fs.rmSync(mutantRoot, { recursive: true, force: true });
+  }
+
+  const passed = hooks.every((h) => h.status !== "FAIL");
+  return { passed, status: passed ? "PASS" : "FAIL", hooks };
+}
+
+function printMutationReport(proof) {
+  process.stdout.write(`\n=== Mutation Proof: ${proof.status} ===\n`);
+  for (const h of proof.hooks) {
+    if (h.status === "UNKNOWN") {
+      process.stdout.write(`- ${h.hook}: UNKNOWN (0 positive fixtures)\n`);
+      continue;
+    }
+    const pctKilled = ((h.killed / h.total) * 100).toFixed(1);
+    process.stdout.write(
+      `- ${h.hook}: ${h.killed}/${h.total} mutants killed (${pctKilled}%) ${h.status}\n`,
+    );
+    for (const id of h.survivors) {
+      process.stdout.write(`    SURVIVED: ${id} still passes with ${h.hook} disabled\n`);
+    }
+  }
 }
 
 function summarizeGroup(results) {
@@ -626,6 +710,7 @@ function main() {
   const byRule = groupMetrics(results, (r) => r.rule);
 
   const gate = evaluateRegressionGate(overall, flags);
+  const mutationProof = flags.verifyMutation ? runMutationProof(fixtures) : null;
 
   if (flags.updateBaseline && gate.passed) {
     const baselinePayload = {
@@ -653,6 +738,7 @@ function main() {
       hasBaseline: gate.hasBaseline,
       reasons: gate.reasons,
     },
+    ...(mutationProof ? { mutationProof } : {}),
     results: results.map(({ details, ...rest }) =>
       flags.verbose ? { ...rest, details } : rest,
     ),
@@ -662,9 +748,10 @@ function main() {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     printTextReport({ ...report, gate }, flags);
+    if (mutationProof) printMutationReport(mutationProof);
   }
 
-  process.exit(gate.passed ? 0 : 1);
+  process.exit(gate.passed && (!mutationProof || mutationProof.passed) ? 0 : 1);
 }
 
 main();

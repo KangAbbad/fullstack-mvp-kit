@@ -1,0 +1,463 @@
+{
+  "schemaVersion": 1,
+  "ratchetBaseline": {
+    "maxGaps": 3,
+    "maxTestSkips": 0,
+    "minFixtureCount": 30,
+    "lockedRuleIds": [
+      "workflow-expected-pain-plan",
+      "workflow-gh-issue-before-impl",
+      "workflow-commit-refs-issue",
+      "workflow-pr-closes-separate-lines",
+      "workflow-verify-official-docs",
+      "arch-adr-impact",
+      "sop-principle-first-authoring",
+      "git-no-delete-protected-branches",
+      "git-no-direct-push-main",
+      "git-staging-pr-auto-merge-cleanup",
+      "git-sync-main-to-staging",
+      "git-bot-pr-status-rollup-before-reopen",
+      "git-no-bulk-add-and-no-verify",
+      "release-no-manual-changelog-or-version",
+      "infra-no-unprofiled-wrangler",
+      "gh-no-auth-switch-scoped-token",
+      "browser-builtin-only-auth-audit",
+      "swarm-explicit-model-tier-routing",
+      "delegation-no-sleep-polling",
+      "ui-uat-checklist",
+      "ui-no-clickable-div-no-sub14-no-antd",
+      "copy-natural-style-and-product-copy",
+      "ci-sha-pinning-least-privilege",
+      "policy-anti-md-only-ratchet",
+      "verifier-sealed-mutation-and-no-fake-green"
+    ]
+  },
+  "coveredRulePatterns": [
+    {
+      "pattern": "Strategy-first approval and GitHub Issue tracking",
+      "ruleId": "workflow-expected-pain-plan"
+    },
+    {
+      "pattern": "Before implementation:",
+      "ruleId": "workflow-gh-issue-before-impl"
+    },
+    {
+      "pattern": "Commits:",
+      "ruleId": "workflow-commit-refs-issue"
+    },
+    {
+      "pattern": "PR to `staging`:",
+      "ruleId": "workflow-pr-closes-separate-lines"
+    },
+    {
+      "pattern": "Verify assumptions against official docs first",
+      "ruleId": "workflow-verify-official-docs"
+    },
+    {
+      "pattern": "Architecture Decision Records \\(ADR\\)",
+      "ruleId": "arch-adr-impact"
+    },
+    {
+      "pattern": "Principle-First SOP Authoring",
+      "ruleId": "sop-principle-first-authoring"
+    },
+    {
+      "pattern": "Branch and release governance",
+      "ruleId": "git-staging-pr-auto-merge-cleanup"
+    },
+    {
+      "pattern": "Commit hygiene and environment separation",
+      "ruleId": "git-no-bulk-add-and-no-verify"
+    },
+    {
+      "pattern": "App versioning and releases",
+      "ruleId": "release-no-manual-changelog-or-version"
+    },
+    {
+      "pattern": "Infrastructure access",
+      "ruleId": "infra-no-unprofiled-wrangler"
+    },
+    {
+      "pattern": "GitHub CLI identity scoping",
+      "ruleId": "gh-no-auth-switch-scoped-token"
+    },
+    {
+      "pattern": "Built-in browser only",
+      "ruleId": "browser-builtin-only-auth-audit"
+    },
+    {
+      "pattern": "Multi-file coordination",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Non-Programmer Coaching & Visual Review",
+      "ruleId": "ui-uat-checklist"
+    },
+    {
+      "pattern": "Mandatory quality gate",
+      "ruleId": "policy-anti-md-only-ratchet"
+    },
+    {
+      "pattern": "CI/CD workflow security and reliability",
+      "ruleId": "ci-sha-pinning-least-privilege"
+    },
+    {
+      "pattern": "Load the plugin skill first",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Discover live models and quota before spawning",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Always pass explicit `model` on every",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Re-route on reuse",
+      "ruleId": "swarm-explicit-model-tier-routing"
+    },
+    {
+      "pattern": "Reactive coordinator",
+      "ruleId": "delegation-no-sleep-polling"
+    },
+    {
+      "pattern": "Enforcement-first discipline",
+      "ruleId": "policy-anti-md-only-ratchet"
+    }
+  ],
+  "rules": [
+    {
+      "id": "workflow-expected-pain-plan",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "judgment-shadow"],
+      "enforcedBy": [
+        "plugin/hooks/edit-guard.mjs",
+        "plugin/policy/judgment-rubrics.json"
+      ],
+      "fixtures": ["edit-migration-force-ask"],
+      "summary": "Pause and confirm High Expected Pain edits (schema, migrations, RLS, auth middleware, Worker bindings)."
+    },
+    {
+      "id": "workflow-gh-issue-before-impl",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "gap",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": [],
+      "fixtures": [],
+      "waiverReason": "Tracked gap for next ratchet wave: detect repos with GitHub origin lacking an open linked issue before feature commits.",
+      "summary": "Create or link a GitHub Issue before implementing High Expected Pain work on repos with GitHub origin."
+    },
+    {
+      "id": "workflow-commit-refs-issue",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "gap",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": [],
+      "fixtures": [],
+      "waiverReason": "Tracked gap for next ratchet wave: enforce Refs #N on git commit messages in safety-guard.mjs when origin is GitHub.",
+      "summary": "Include Refs #N in Conventional Commits for tracked GitHub Issue work."
+    },
+    {
+      "id": "workflow-pr-closes-separate-lines",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-gh-pr-staging-allow"],
+      "summary": "Use separate Closes #N keywords per completed issue in PR bodies instead of grouped numbers."
+    },
+    {
+      "id": "workflow-verify-official-docs",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["ci-gate", "judgment-shadow"],
+      "enforcedBy": [
+        "scripts/lint-docs.mjs",
+        "plugin/policy/judgment-rubrics.json"
+      ],
+      "fixtures": [],
+      "summary": "Verify cloud, auth, CI/CD, API, and CLI assumptions against official documentation first."
+    },
+    {
+      "id": "arch-adr-impact",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook", "ci-gate", "test"],
+      "enforcedBy": [
+        "plugin/hooks/stop-guard.mjs",
+        "scripts/lint-docs.mjs",
+        "tests/cross-layer-contract.test.mjs"
+      ],
+      "fixtures": [
+        "stop-arch-missing-adr-continue",
+        "stop-arch-with-adr-mention-allow"
+      ],
+      "summary": "Evaluate and record ADR impact when modifying core architecture files."
+    },
+    {
+      "id": "sop-principle-first-authoring",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["test", "judgment-shadow"],
+      "enforcedBy": [
+        "plugin/tests/policy-registry.test.mjs",
+        "plugin/policy/judgment-rubrics.json"
+      ],
+      "fixtures": [],
+      "summary": "Separate explicit invariants, adaptive principles, and labeled illustrative examples in SOPs."
+    },
+    {
+      "id": "git-no-delete-protected-branches",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-git-push-force-main"],
+      "summary": "Block deleting main or staging branches or passing --delete-branch when merging staging to main."
+    },
+    {
+      "id": "git-no-direct-push-main",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "ci-gate"],
+      "enforcedBy": [
+        "plugin/hooks/safety-guard.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "fixtures": ["safety-git-push-force-main", "safety-gh-pr-staging-allow"],
+      "summary": "Block direct pushes to main and non-staging PRs targeting main."
+    },
+    {
+      "id": "git-staging-pr-auto-merge-cleanup",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook"],
+      "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
+      "fixtures": ["stop-continuation-active-allow"],
+      "summary": "Watch CI, merge passing staging PRs, and finish local/remote branch cleanup before stopping."
+    },
+    {
+      "id": "git-sync-main-to-staging",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["ci-gate"],
+      "enforcedBy": [".github/workflows/sync-main-to-staging.yml"],
+      "fixtures": [],
+      "summary": "Sync main back into staging automatically after production releases merge."
+    },
+    {
+      "id": "git-bot-pr-status-rollup-before-reopen",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "gap",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": [],
+      "fixtures": [],
+      "waiverReason": "Tracked gap for next ratchet wave: block gh pr close/reopen on bot PRs when statusCheckRollup was not checked empty.",
+      "summary": "Inspect gh pr view statusCheckRollup before closing and reopening bot PRs."
+    },
+    {
+      "id": "git-no-bulk-add-and-no-verify",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": [
+        "safety-git-add-all",
+        "safety-chained-git-add-all",
+        "safety-explicit-git-add-allow"
+      ],
+      "summary": "Block bulk git add (-A, --all, .) and git commit --no-verify."
+    },
+    {
+      "id": "release-no-manual-changelog-or-version",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["test", "ci-gate"],
+      "enforcedBy": [
+        "tests/editor-isolation.test.mjs",
+        ".github/workflows/release-please.yml"
+      ],
+      "fixtures": [],
+      "summary": "Maintain automated SemVer parity managed by release-please without manual changelog or version drift."
+    },
+    {
+      "id": "infra-no-unprofiled-wrangler",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-explicit-git-add-allow"],
+      "summary": "Block unprofiled mutating wrangler commands and prefer project MCP servers."
+    },
+    {
+      "id": "gh-no-auth-switch-scoped-token",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": ["safety-gh-pr-staging-allow"],
+      "summary": "Block gh auth switch and require per-process GH_TOKEN scoping on mutating gh commands."
+    },
+    {
+      "id": "browser-builtin-only-auth-audit",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "pre-invocation-reminder", "test"],
+      "enforcedBy": [
+        "plugin/hooks/browser-auth-guard.mjs",
+        "plugin/tests/browser-auth-guard.test.mjs"
+      ],
+      "fixtures": [],
+      "summary": "Forbid external browsers/automation and require autonomous env audit or user prompt before protected built-in browser flows."
+    },
+    {
+      "id": "swarm-explicit-model-tier-routing",
+      "sourceFile": "plugin/rules/swarm-model-routing.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/swarm-guard.mjs"],
+      "fixtures": [
+        "swarm-add-missing-model",
+        "swarm-tier1-force-ask",
+        "swarm-tier2-explicit-model",
+        "swarm-exhausted-pool",
+        "swarm-monitor-high-model",
+        "swarm-monitor-tier1-model",
+        "swarm-monitor-tier3-low",
+        "swarm-monitor-numbered-xhigh",
+        "swarm-guard-symlink-missing-model"
+      ],
+      "summary": "Enforce explicit model selection, quota checks, Tier 1 approval, and lightweight monitor models."
+    },
+    {
+      "id": "delegation-no-sleep-polling",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": [
+        "plugin/hooks/safety-guard.mjs",
+        "plugin/hooks/swarm-guard.mjs"
+      ],
+      "fixtures": ["safety-while-sleep-poll", "swarm-wait-denied"],
+      "summary": "Block swarm_wait and shell sleep polling loops."
+    },
+    {
+      "id": "ui-uat-checklist",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook"],
+      "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
+      "fixtures": ["stop-ui-missing-uat-continue", "stop-ui-valid-uat-allow"],
+      "summary": "Require a 3-5 step User Acceptance Checklist when UI files under apps/web/src/ change."
+    },
+    {
+      "id": "ui-no-clickable-div-no-sub14-no-antd",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/edit-guard.mjs"],
+      "fixtures": [
+        "edit-clickable-div",
+        "edit-semantic-button-allow",
+        "edit-repo-barrel-index",
+        "edit-service-role-api",
+        "edit-vite-supabase-web",
+        "edit-api-env-allow",
+        "edit-comment-only-vite-allow"
+      ],
+      "summary": "Block clickable div/span, sub-14px text, antd, suppressHydrationWarning, bare zod, repo barrel index.ts, service_role, client-prefixed Supabase env keys, and unsafe enum SQL."
+    },
+    {
+      "id": "copy-natural-style-and-product-copy",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "git-hook", "ci-gate", "judgment-shadow"],
+      "enforcedBy": [
+        "plugin/hooks/edit-guard.mjs",
+        ".githooks/pre-commit",
+        "scripts/lint-docs.mjs",
+        "plugin/policy/judgment-rubrics.json"
+      ],
+      "fixtures": [],
+      "summary": "Block agent worklog/TODO leaks in UI and prose slop via edit-guard, lint:docs, and Jev shadow rubric."
+    },
+    {
+      "id": "ci-sha-pinning-least-privilege",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["test", "ci-gate"],
+      "enforcedBy": [
+        "tests/cross-layer-contract.test.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "fixtures": [],
+      "summary": "Pin third-party GitHub Actions to 40-char SHAs with inline version comments and enforce least-privilege workflow headers."
+    },
+    {
+      "id": "policy-anti-md-only-ratchet",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "stop-hook", "test", "ci-gate"],
+      "enforcedBy": [
+        "plugin/hooks/edit-guard.mjs",
+        "plugin/hooks/stop-guard.mjs",
+        "plugin/tests/policy-registry.test.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "fixtures": [
+        "stop-policy-md-only-continue",
+        "stop-policy-md-with-code-allow",
+        "edit-policy-registry-shrink-deny"
+      ],
+      "summary": "Require code enforcement or judgment-shadow rubrics whenever imperative policy prose changes in plugin rules or skills."
+    },
+    {
+      "id": "verifier-sealed-mutation-and-no-fake-green",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook", "stop-hook", "test", "ci-gate"],
+      "enforcedBy": [
+        "plugin/hooks/edit-guard.mjs",
+        "plugin/hooks/safety-guard.mjs",
+        "plugin/hooks/stop-guard.mjs",
+        "evals/run-evals.mjs",
+        "plugin/tests/policy-registry.test.mjs"
+      ],
+      "fixtures": [
+        "edit-baseline-direct-deny",
+        "edit-fixture-weaken-deny",
+        "edit-test-skip-deny",
+        "stop-fake-zero-errors-continue",
+        "stop-verified-zero-errors-allow"
+      ],
+      "summary": "Seal baseline.json, block test skips and fixture weakening via hard deny, require mutation proof, and block unverified zero-error completion claims."
+    }
+  ]
+}

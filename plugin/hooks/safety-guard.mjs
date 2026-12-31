@@ -517,6 +517,22 @@ function checkSegment({ cleaned, words }, cwd, exportedGhToken = false) {
     }
   }
 
+  // 11. Block deleting sealed verifier, test, or policy registry files
+  if (
+    /(?:^|\s)(?:rm|unlink|git\s+rm)\b/.test(cleaned) &&
+    words.some((w) =>
+      /(?:^|\/)(?:evals\/baseline\.json|evals\/fixtures(?:\/|$)|plugin\/tests(?:\/|$)|plugin\/policy\/rules-registry\.json)/.test(
+        w.replace(/\\/g, '/'),
+      ),
+    )
+  ) {
+    return {
+      decision: 'deny',
+      reason:
+        'Blocked by safety-guard hook: cannot delete sealed verifier files (`evals/baseline.json`, `evals/fixtures/`, `plugin/tests/`, or `plugin/policy/rules-registry.json`).',
+    }
+  }
+
   return null
 }
 
