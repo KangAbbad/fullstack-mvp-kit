@@ -18,6 +18,8 @@
     "test:isolation": "node --test tests/editor-isolation.test.mjs",
     "test:plugin": "node --test plugin/tests/*.test.mjs",
     "eval:guards": "node evals/run-evals.mjs",
+    "eval:guards:mutation": "node evals/run-evals.mjs --verify-mutation",
+    "eval:judgment": "node plugin/scripts/eval-judgment.mjs",
     "eval:skills": "node scripts/eval-skills.mjs"
   }
 }
