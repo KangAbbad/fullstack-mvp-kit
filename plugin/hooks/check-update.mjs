@@ -11,6 +11,7 @@ import {
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readSetupConfig, resolveTypesafeApiKey } from '../scripts/secret-store.mjs'
 
 const DEFAULT_MANIFEST_URL =
   'https://raw.githubusercontent.com/KangAbbad/fullstack-mvp-kit/main/plugin/plugin.json'
@@ -216,18 +217,46 @@ async function main() {
     }
   }
 
+  const injectedSteps = []
+
   if (latestVersion && compareSemver(installedVersion, latestVersion) === -1) {
-    const output = {
-      injectSteps: [
-        {
+    injectedSteps.push({
+      systemMessage: {
+        systemMessage: `Plugin update available: fullstack-mvp-kit v${installedVersion} -> v${latestVersion}. Mention this briefly once at the start of your reply with the update command \`agy plugin uninstall fullstack-mvp-kit && agy plugin install https://github.com/KangAbbad/fullstack-mvp-kit/tree/main/plugin\`. Do not run the update automatically unless the user asks.`,
+        metadata: { source: 'fullstack-mvp-kit-update-notifier' },
+      },
+    })
+  }
+
+  // Gentle 24h-throttled onboarding nudge for new users when PLUGIN_DATA is active
+  if (
+    process.env.PLUGIN_DATA &&
+    process.env.FULLSTACK_MVP_NO_SETUP_REMINDER !== '1'
+  ) {
+    const keyInfo = resolveTypesafeApiKey({ dataDir: process.env.PLUGIN_DATA })
+    const setupCfg = readSetupConfig(process.env.PLUGIN_DATA)
+    if (keyInfo.source === 'unset' && !setupCfg.dismissJevReminder) {
+      const reminderCachePath = join(process.env.PLUGIN_DATA, 'setup-reminder-cache.json')
+      const reminderCache = readCache(reminderCachePath)
+      const reminderAge =
+        reminderCache && typeof reminderCache.shownAt === 'number'
+          ? now - reminderCache.shownAt
+          : Infinity
+      if (reminderAge >= DEFAULT_SUCCESS_TTL_MS || reminderAge < 0) {
+        writeCache(reminderCachePath, { shownAt: now })
+        injectedSteps.push({
           systemMessage: {
-            systemMessage: `Plugin update available: fullstack-mvp-kit v${installedVersion} -> v${latestVersion}. Mention this briefly once at the start of your reply with the update command \`agy plugin uninstall fullstack-mvp-kit && agy plugin install https://github.com/KangAbbad/fullstack-mvp-kit/tree/main/plugin\`. Do not run the update automatically unless the user asks.`,
-            metadata: { source: 'fullstack-mvp-kit-update-notifier' },
+            systemMessage:
+              'Optional setup: TYPESAFE_API_KEY for Jev shadow evaluation is not configured yet. Mention briefly once that the user can open **Fullstack MVP Kit Setup** in the Antigravity sidebar (or dismiss this reminder inside the wizard).',
+            metadata: { source: 'fullstack-mvp-kit-setup-reminder' },
           },
-        },
-      ],
+        })
+      }
     }
-    console.log(JSON.stringify(output))
+  }
+
+  if (injectedSteps.length > 0) {
+    console.log(JSON.stringify({ injectSteps: injectedSteps }))
   }
 }
 

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "ratchetBaseline": {
-    "maxGaps": 3,
+    "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 30,
+    "minFixtureCount": 44,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -144,23 +144,27 @@
       "id": "workflow-gh-issue-before-impl",
       "sourceFile": "plugin/rules/AGENTS.md",
       "kind": "invariant",
-      "status": "gap",
-      "enforcement": ["advisory-only"],
-      "enforcedBy": [],
-      "fixtures": [],
-      "waiverReason": "Tracked gap for next ratchet wave: detect repos with GitHub origin lacking an open linked issue before feature commits.",
-      "summary": "Create or link a GitHub Issue before implementing High Expected Pain work on repos with GitHub origin."
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": [
+        "safety-pr-missing-issue-deny",
+        "safety-gh-pr-staging-allow"
+      ],
+      "summary": "Require GitHub Issue linkage in non-draft staging PR bodies."
     },
     {
       "id": "workflow-commit-refs-issue",
       "sourceFile": "plugin/rules/AGENTS.md",
       "kind": "invariant",
-      "status": "gap",
-      "enforcement": ["advisory-only"],
-      "enforcedBy": [],
-      "fixtures": [],
-      "waiverReason": "Tracked gap for next ratchet wave: enforce Refs #N on git commit messages in safety-guard.mjs when origin is GitHub.",
-      "summary": "Include Refs #N in Conventional Commits for tracked GitHub Issue work."
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": [
+        "safety-commit-missing-refs-deny",
+        "safety-commit-with-refs-allow"
+      ],
+      "summary": "Require Refs #N in High Expected Pain or multi-file feature commits on GitHub repos."
     },
     {
       "id": "workflow-pr-closes-separate-lines",
@@ -262,12 +266,14 @@
       "id": "git-bot-pr-status-rollup-before-reopen",
       "sourceFile": "plugin/rules/AGENTS.md",
       "kind": "invariant",
-      "status": "gap",
-      "enforcement": ["advisory-only"],
-      "enforcedBy": [],
-      "fixtures": [],
-      "waiverReason": "Tracked gap for next ratchet wave: block gh pr close/reopen on bot PRs when statusCheckRollup was not checked empty.",
-      "summary": "Inspect gh pr view statusCheckRollup before closing and reopening bot PRs."
+      "status": "enforced",
+      "enforcement": ["pre-tool-hook"],
+      "enforcedBy": ["plugin/hooks/safety-guard.mjs"],
+      "fixtures": [
+        "safety-bot-pr-reopen-without-rollup-deny",
+        "safety-bot-pr-reopen-with-rollup-allow"
+      ],
+      "summary": "Require statusCheckRollup inspection before closing and reopening PRs to trigger CI."
     },
     {
       "id": "git-no-bulk-add-and-no-verify",

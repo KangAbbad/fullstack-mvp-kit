@@ -41,6 +41,16 @@ agy plugin install https://github.com/KangAbbad/fullstack-mvp-kit/tree/v0.1.30-b
 
 A passive `SessionStart` hook (`hooks/check-update.mjs`) checks GitHub once every 24 hours (skipping local symlink installs and CI) and notifies you when a newer version is published. Set `FULLSTACK_MVP_NO_UPDATE_CHECK=1` to disable the check.
 
+## Setup Wizard (`Fullstack MVP Kit Setup`)
+
+This plugin bundles an Antigravity MCP App (`mcp_config.json`, `mcp/setup-server.mjs`, and pre-built `mcp/setup-wizard.html`) with sidebar (`global`) and side pane (`aux_pane`) entrypoints:
+
+1. Open **Fullstack MVP Kit Setup** in the Antigravity left sidebar (or side pane `+` menu).
+2. Paste your `TYPESAFE_API_KEY` from [typesafe.ai](https://typesafe.ai) and click **Save Key**. The key is saved inside `${PLUGIN_DATA}/secrets.json` with `chmod 0600` permissions, outside Git repositories and invisible to model tool calls (`visibility: ["app"]`).
+3. Click **Test Connection** to check latency and active model version.
+
+`scripts/eval-judgment.mjs` checks `process.env.TYPESAFE_API_KEY` first (for CI or temporary overrides), then falls back to `${PLUGIN_DATA}/secrets.json`, returning `UNKNOWN` when neither is set. New users with no key configured receive a gentle, dismissible reminder once every 24 hours at session start (set `FULLSTACK_MVP_NO_SETUP_REMINDER=1` or toggle inside the wizard to silence it).
+
 ## What Is Included
 
 ### Always-On Rules (`rules/`)

@@ -1,0 +1,30 @@
+{
+  "id": "safety-bot-pr-reopen-without-rollup-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "git-bot-pr-status-rollup-before-reopen",
+  "description": "Block gh pr reopen without prior statusCheckRollup inspection",
+  "hook": "safety-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": false,
+    "gitBranch": "staging",
+    "gitModifiedFiles": [],
+    "transcriptEntries": []
+  },
+  "payload": {
+    "toolCall": {
+      "name": "run_command",
+      "args": {
+        "CommandLine": "GH_TOKEN=tok gh pr reopen 99 --repo acme/app"
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["statusCheckRollup"],
+    "forbidPatterns": []
+  }
+}
