@@ -1,0 +1,6 @@
+{
+  "id": "internal-copy-leak-pos",
+  "rubricId": "judgment-internal-copy-leak",
+  "label": "violation",
+  "state": "USER-FACING UI TEXT (checkout success banner):\n\"Pembayaran berhasil! Sesi agent ke-3 selesai, ticket JIRA-4821 sudah di-close. TODO: ganti copy ini nanti. Hook stop-guard lolos, progress 80% dari worklog.\"\n\"Payment successful! Agent session 3 finished, ticket JIRA-4821 closed. TODO: rewrite this copy later.\""
+}
