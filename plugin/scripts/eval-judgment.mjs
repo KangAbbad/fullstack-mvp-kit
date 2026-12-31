@@ -110,6 +110,13 @@ async function main() {
     ? { apiKey: "", source: "offline", masked: "" }
     : resolveTypesafeApiKey();
   const apiKey = keyInfo.apiKey || undefined;
+  const CREDENTIAL_MODES = {
+    env: "env",
+    plugin_data: "plugin_data",
+    offline: "offline",
+    unset: "unset",
+  };
+  const credentialMode = CREDENTIAL_MODES[keyInfo.source] ?? "unset";
   const results = [];
   for (const file of files) {
     const fx = JSON.parse(readFileSync(join(FIXTURES_DIR, file), "utf8"));
@@ -135,7 +142,7 @@ async function main() {
   }
   const precision = m.TP + m.FP ? m.TP / (m.TP + m.FP) : null;
   const recall = m.TP + m.FN ? m.TP / (m.TP + m.FN) : null;
-  const summary = { mode: strict ? "strict" : "shadow", offline, apiKeySource: keyInfo.source, ...m, precision, recall, totalLatencyMs: latency, inputTokens: inTok, outputTokens: outTok, mismatches };
+  const summary = { mode: strict ? "strict" : "shadow", offline, credentialMode, ...m, precision, recall, totalLatencyMs: latency, inputTokens: inTok, outputTokens: outTok, mismatches };
   if (json) {
     console.log(JSON.stringify({ summary, results }, null, 2));
   } else {
