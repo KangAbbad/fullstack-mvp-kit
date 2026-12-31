@@ -1,0 +1,26 @@
+{
+  "id": "discipline-swarm-preflight-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "swarm-preflight-read-and-quota",
+  "description": "Block swarm add without prior skills/swarm/SKILL.md read",
+  "hook": "discipline-guard",
+  "viaSymlink": false,
+  "setup": {
+    "files": {},
+    "gitInit": false
+  },
+  "payload": {
+    "conversationId": "fx-swarm-2",
+    "lastUserInput": "Start swarm",
+    "toolCall": {
+      "name": "swarm",
+      "args": { "action": "add", "name": "worker-b" }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["skills/swarm/SKILL.md"],
+    "forbidPatterns": []
+  }
+}

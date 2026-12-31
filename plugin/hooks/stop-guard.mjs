@@ -33,6 +33,9 @@ const ZERO_ERROR_CLAIM_RE =
   /\b(?:zero\s+errors?|0\s+errors?|0\s+issues?|0\s+warnings?|all\s+(?:tests?|checks?)\s+pass(?:ed|ing)?|semua\s+(?:test|tes|cek)\s+(?:lulus|hijau|pass)|tanpa\s+error)\b/i;
 const VERIFY_CMD_RE =
   /\b(?:npm\s+run\s+(?:test|lint|eval|build|check|typecheck)|node\s+--test|node\s+evals\/|node\s+scripts\/lint-|bun\s+(?:run\s+)?(?:test|lint|build|check)|pnpm\s+(?:run\s+)?(?:test|lint|build|check)|pytest|cargo\s+test|go\s+test)\b/i;
+const UI_CAPTURE_REQUEST_RE =
+  /\b(?:ui:capture|screenshot(?:s)?|capture\s+ui|tangkap\s+layar)\b/i;
+const UI_CAPTURE_CMD_RE = /\b(?:ui:capture|capture-ui\.mjs)\b/i;
 
 const TASK_ID_RE = /task id:\s*([^\s]+)/i;
 const SYSTEM_SENDER_RE = /\bsender=([^\s]+)/;
@@ -379,8 +382,15 @@ export function getAddedRuleLines(cwd, changedFiles) {
   return added;
 }
 
-export function hasPassingVerificationInTurn(entries) {
-  if (!Array.isArray(entries) || entries.length === 0) return false;
+export function getVerificationStatusInTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return {
+      ran: false,
+      allLatestPassed: false,
+      failingCmds: [],
+      ranUiCapture: false,
+    };
+  }
   let turnStart = 0;
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
@@ -392,6 +402,8 @@ export function hasPassingVerificationInTurn(entries) {
     }
   }
   let pendingToolCalls = [];
+  const latestByCmd = new Map();
+  let ranUiCapture = false;
   for (let i = turnStart; i < entries.length; i += 1) {
     const entry = entries[i];
     const type = String(entry?.type ?? "").toUpperCase();
@@ -407,12 +419,47 @@ export function hasPassingVerificationInTurn(entries) {
       );
       const exitCode =
         entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-      if (exitCode === 0 && VERIFY_CMD_RE.test(cmdLine)) {
-        return true;
+      if (UI_CAPTURE_CMD_RE.test(cmdLine) && exitCode === 0) {
+        ranUiCapture = true;
+      }
+      if (VERIFY_CMD_RE.test(cmdLine) && exitCode !== undefined) {
+        latestByCmd.set(cmdLine.trim(), exitCode);
       }
     }
   }
-  return false;
+  if (latestByCmd.size === 0) {
+    return {
+      ran: false,
+      allLatestPassed: false,
+      failingCmds: [],
+      ranUiCapture,
+    };
+  }
+  const failingCmds = [...latestByCmd.entries()]
+    .filter(([, code]) => code !== 0)
+    .map(([cmd]) => cmd);
+  return {
+    ran: true,
+    allLatestPassed: failingCmds.length === 0,
+    failingCmds,
+    ranUiCapture,
+  };
+}
+
+export function hasPassingVerificationInTurn(entries) {
+  return getVerificationStatusInTurn(entries).allLatestPassed;
+}
+
+function hasUiCaptureScript(cwd) {
+  if (!cwd) return false;
+  try {
+    const pkgPath = `${cwd.replace(/[\\/]+$/, "")}/package.json`;
+    if (!existsSync(pkgPath)) return false;
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    return typeof pkg?.scripts?.["ui:capture"] === "string";
+  } catch {
+    return false;
+  }
 }
 
 export function evaluateStop(
@@ -518,14 +565,30 @@ export function evaluateStop(
     );
   }
 
-  // Check 5: Anti-Fake-Green claim check
+  // Check 5: Anti-Fake-Green claim check (ALL latest verification commands must exit 0)
+  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
   if (
     normalizedFiles.length > 0 &&
     ZERO_ERROR_CLAIM_RE.test(String(lastAssistantText ?? "")) &&
-    !hasPassingVerificationInTurn(transcriptEntries)
+    (!verifyStatus.ran || !verifyStatus.allLatestPassed)
+  ) {
+    const detail =
+      verifyStatus.failingCmds.length > 0
+        ? ` Failing latest command(s): ${verifyStatus.failingCmds.join(", ")}.`
+        : "";
+    reasons.push(
+      `Anti-Fake-Green guard: final message claims tests passed or zero errors/issues/warnings while files were modified, but not all latest verification commands passed (\`exit_code: 0\`).${detail} Run the actual test/lint/eval command and report observed output (or state UNKNOWN honestly).`,
+    );
+  }
+
+  // Check 6: Mandatory ui:capture when user requested screenshot/capture evidence
+  if (
+    UI_CAPTURE_REQUEST_RE.test(String(input?.lastUserInput ?? "")) &&
+    hasUiCaptureScript(input?.cwd) &&
+    !verifyStatus.ranUiCapture
   ) {
     reasons.push(
-      "Anti-Fake-Green guard: final message claims tests passed or zero errors/issues/warnings while files were modified, but no passing verification command (`exit_code: 0`) was recorded in this turn's transcript. Run the actual test/lint/eval command and report observed output (or state UNKNOWN honestly).",
+      "UI capture requested and `package.json` defines `ui:capture`, but `ui:capture` did not complete with `exit_code: 0` in this turn. Run `ui:capture` and inspect the captures before finishing.",
     );
   }
 

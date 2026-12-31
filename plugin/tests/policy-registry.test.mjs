@@ -8,6 +8,23 @@ const REGISTRY_PATH = join(REPO_ROOT, 'plugin', 'policy', 'rules-registry.json')
 const RUBRICS_PATH = join(REPO_ROOT, 'plugin', 'policy', 'judgment-rubrics.json')
 const FIXTURE_DIRS = ['positive', 'negative', 'adversarial', 'transcripts']
 const RULE_FILES = ['plugin/rules/AGENTS.md', 'plugin/rules/swarm-model-routing.md']
+const SKILLS_DIR = join(REPO_ROOT, 'plugin', 'skills')
+
+function collectAllPolicyMdFiles() {
+  const files = [...RULE_FILES]
+  if (existsSync(SKILLS_DIR)) {
+    for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (!entry.isDirectory()) continue
+      const skillRel = `plugin/skills/${entry.name}/SKILL.md`
+      if (existsSync(join(REPO_ROOT, skillRel))) {
+        files.push(skillRel)
+      }
+    }
+  }
+  return files
+}
 
 const EXCLUDED_SECTIONS = new Set([
   'Natural Writing Style',
@@ -274,13 +291,15 @@ describe('policy registry integrity', () => {
     }))
 
     const uncovered = []
-    for (const relFile of RULE_FILES) {
+    for (const relFile of collectAllPolicyMdFiles()) {
       const content = readFileSync(join(REPO_ROOT, relFile), 'utf8')
       const imperativeBullets = extractImperativeBullets(content)
-      assert.ok(
-        imperativeBullets.length > 0,
-        `Expected imperative bullets in ${relFile}`,
-      )
+      if (RULE_FILES.includes(relFile)) {
+        assert.ok(
+          imperativeBullets.length > 0,
+          `Expected imperative bullets in ${relFile}`,
+        )
+      }
       for (const bullet of imperativeBullets) {
         const matched = compiled.find(
           (entry) => entry.regex.test(bullet.header) && rulesById.has(entry.ruleId),

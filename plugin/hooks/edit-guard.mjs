@@ -52,6 +52,17 @@ function stripCommentLines(text) {
 // Built dynamically so plugin-integrity's literal scan of plugin/ never flags this hook.
 const CLIENT_SUPABASE_ENV_RE = new RegExp(['VITE', 'SUPABASE', ''].join('_'))
 const SUB_14PX_TEXT_RE = new RegExp(['\\b(?:text-xs|text-\\[1[0-3]', 'px\\])\\b'].join(''))
+const SPARKLE_ICON_RE = /\b(?:Sparkles|WandSparkles|Wand2|Sparkle)\b/
+const CUSTOM_MOTION_IMPORT_RE = /\bfrom\s+['"](?:framer-motion|gsap|motion\/react)['"]/
+const POLICY_MD_MAX_BYTES = 8192
+const POLICY_MD_FILE_RE = /(?:^|\/)plugin\/(?:rules\/[^/]+\.md|skills\/[^/]+\/SKILL\.md)$/i
+const PLAINTEXT_SECRET_RES = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bgh[ops]_[A-Za-z0-9]{20,}/,
+  /\bsb_secret_[A-Za-z0-9_-]{12,}/,
+  /\bsk-[A-Za-z0-9_-]{20,}/,
+  /\bts_[A-Za-z0-9_-]{20,}/,
+]
 
 const FORCE_ASK_PATTERNS = [
   /(?:^|\/)apps\/api\/drizzle\/.*\.sql$/i,
@@ -150,6 +161,30 @@ function checkContentDeny(path, segments) {
         decision: 'deny',
         reason:
           'Blocked by edit-guard hook: keep UI text at least 14px (`text-sm` or larger) in `apps/web/src/*.tsx`; avoid `text-xs` and sub-14px arbitrary sizes.',
+      }
+    }
+
+    if (isWebTsxPath && SPARKLE_ICON_RE.test(codeText)) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by edit-guard hook: avoid decorative sparkle/magic-wand icons (`Sparkles`, `WandSparkles`, `Wand2`) in `apps/web/src/*.tsx` unless explicitly requested.',
+      }
+    }
+
+    if (isWebSrcPath && CUSTOM_MOTION_IMPORT_RE.test(codeText)) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by edit-guard hook: motion gate forbids importing custom animation libraries (`framer-motion`, `gsap`, `motion/react`) in `apps/web/src/` without explicit user opt-in.',
+      }
+    }
+
+    if (PLAINTEXT_SECRET_RES.some((re) => re.test(codeText))) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by edit-guard hook: plaintext secret or private key detected. Never write tokens, API keys, or private keys into repository files.',
       }
     }
 
@@ -379,6 +414,75 @@ function checkSealedVerifierDeny(toolName, args, normalizedPath, cwd) {
             decision: 'deny',
             reason: `Blocked by edit-guard hook: ratchet violation — cannot downgrade enforced rule "${oldRule.id}" to "gap".`,
           }
+        }
+      }
+    }
+  }
+
+  // 5. Hard 8 KB (8192 B) ratchet cap on plugin rule/skill markdown files (never block shrinking edits)
+  if (POLICY_MD_FILE_RE.test(normalizedPath)) {
+    const absPath = resolveTargetFile(args?.Path ?? args?.path, cwd)
+    let existingRaw = ''
+    let existingBytes = 0
+    if (absPath && existsSync(absPath)) {
+      try {
+        existingRaw = readFileSync(absPath, 'utf8')
+        existingBytes = Buffer.byteLength(existingRaw, 'utf8')
+      } catch {
+        existingBytes = 0
+      }
+    }
+    const candidateRaw =
+      toolName === 'write_file'
+        ? String(args?.Content ?? args?.content ?? '')
+        : simulateEditContent(existingRaw, args)
+    const nextBytes = Buffer.byteLength(candidateRaw, 'utf8')
+    if (nextBytes > POLICY_MD_MAX_BYTES && nextBytes > existingBytes) {
+      return {
+        decision: 'deny',
+        reason: `Blocked by edit-guard hook: \`${posix.basename(normalizedPath)}\` would be ${nextBytes} bytes, exceeding the ${POLICY_MD_MAX_BYTES}-byte (8 KB) hard cap (was ${existingBytes} bytes). Move enforcement to hooks/tests or reference tables to \`references/\`.`,
+      }
+    }
+  }
+
+  // 6. Block manual CHANGELOG.md and version bumps when release-please manages releases
+  if (cwd && existsSync(resolve(cwd, 'release-please-config.json'))) {
+    if (/(?:^|\/)CHANGELOG\.md$/i.test(normalizedPath)) {
+      return {
+        decision: 'deny',
+        reason:
+          'Blocked by edit-guard hook: `CHANGELOG.md` is managed by `release-please`. Rely on Conventional Commits instead of manual edits.',
+      }
+    }
+    if (
+      /(?:^|\/)(?:package\.json|plugin\/plugin\.json|\.release-please-manifest\.json)$/i.test(
+        normalizedPath,
+      )
+    ) {
+      const absPath = resolveTargetFile(args?.Path ?? args?.path, cwd)
+      if (absPath && existsSync(absPath)) {
+        try {
+          const oldText = readFileSync(absPath, 'utf8')
+          const newText =
+            toolName === 'write_file'
+              ? String(args?.Content ?? args?.content ?? '')
+              : simulateEditContent(oldText, args)
+          const oldJson = JSON.parse(oldText)
+          const newJson = JSON.parse(newText)
+          const oldVer = normalizedPath.endsWith('.release-please-manifest.json')
+            ? oldJson?.['.']
+            : oldJson?.version
+          const newVer = normalizedPath.endsWith('.release-please-manifest.json')
+            ? newJson?.['.']
+            : newJson?.version
+          if (oldVer !== undefined && newVer !== undefined && oldVer !== newVer) {
+            return {
+              decision: 'deny',
+              reason: `Blocked by edit-guard hook: manual version bump (${oldVer} -> ${newVer}) forbidden while \`release-please-config.json\` is active.`,
+            }
+          }
+        } catch {
+          // Invalid JSON is checked by tests/linters.
         }
       }
     }
