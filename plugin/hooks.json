@@ -88,7 +88,7 @@
       {
         "type": "command",
         "command": "node ./hooks/stop-guard.mjs",
-        "timeout": 5
+        "timeout": 8
       }
     ]
   },

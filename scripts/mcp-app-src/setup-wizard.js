@@ -117,6 +117,18 @@ async function handleReminderToggle(event) {
   );
 }
 
+async function handleJevModeChange(mode) {
+  const result = await callAppTool("app_set_jev_mode", { mode });
+  if (!result) return;
+  state.status = result.structuredContent;
+  setNotice(
+    "info",
+    mode === "escalate"
+      ? "Jev Stop hook set to one-way escalate (allow -> continue on FAIL)."
+      : "Jev Stop hook set to shadow log only (never blocks Stop).",
+  );
+}
+
 function handleOpenTypesafe() {
   const caps = app.getHostCapabilities();
   if (caps?.openLinks) {
@@ -305,6 +317,43 @@ function render() {
     }),
   ]);
 
+  const activeMode = status?.jevMode === "escalate" ? "escalate" : "shadow";
+  const modeCard = el("section", { className: "card" }, [
+    el("div", { className: "card-head" }, [
+      el("h2", { text: "Jev Runtime Mode (Stop Hook)" }),
+      el("span", {
+        className: activeMode === "escalate" ? "pill pill-warning" : "pill pill-muted",
+        text: activeMode === "escalate" ? "Escalate" : "Shadow",
+      }),
+    ]),
+    el("p", {
+      className: "hint",
+      text: "Runs once per turn at Stop (never inside edit_file). Logs to plugin_data/judgment-shadow.jsonl with explicit UNKNOWN on offline or errors.",
+    }),
+    el("label", { className: "checkbox-row" }, [
+      el("input", {
+        type: "radio",
+        name: "jev-mode",
+        value: "shadow",
+        checked: activeMode === "shadow",
+        disabled: state.busy || !status,
+        onChange: () => handleJevModeChange("shadow"),
+      }),
+      el("span", { text: "Shadow log only (default)" }),
+    ]),
+    el("label", { className: "checkbox-row" }, [
+      el("input", {
+        type: "radio",
+        name: "jev-mode",
+        value: "escalate",
+        checked: activeMode === "escalate",
+        disabled: state.busy || !status,
+        onChange: () => handleJevModeChange("escalate"),
+      }),
+      el("span", { text: "One-way escalate on FAIL (allow -> continue)" }),
+    ]),
+  ]);
+
   const reminderRow = el("section", { className: "card card-compact" }, [
     el("label", { className: "checkbox-row" }, [
       el("input", {
@@ -319,7 +368,7 @@ function render() {
     ]),
   ]);
 
-  root.append(header, notice, onboarding, keyForm, metrics, reminderRow);
+  root.append(header, notice, onboarding, keyForm, modeCard, metrics, reminderRow);
 }
 
 // Register handlers before connecting so no notification is missed.
