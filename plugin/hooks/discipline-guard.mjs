@@ -65,6 +65,7 @@ function emptyState(conversationId = "", promptHash = "") {
     checkedSwarmQuota: false,
     swarmActive: false,
     swarmSuggested: false,
+    swarmGateResolved: false,
     editedFiles: [],
     consecutivePolls: 0,
   };
@@ -246,6 +247,7 @@ export function handlePreToolUse(payload, options = {}) {
         };
       }
     }
+    state.swarmGateResolved = true;
     writeDisciplineState(stateFile, state);
     return { decision: "allow" };
   }
@@ -338,14 +340,14 @@ export function handlePreToolUse(payload, options = {}) {
     if (
       state.editedFiles.length >= 3 &&
       !state.swarmActive &&
-      !state.swarmSuggested &&
+      !state.swarmGateResolved &&
       !SINGLE_MODE_OPT_OUT_RE.test(lastUserInput)
     ) {
       state.swarmSuggested = true;
       writeDisciplineState(stateFile, state);
       return {
         decision: "deny",
-        reason: `Discipline-guard one-time threshold nudge: ${state.editedFiles.length} distinct source files touched in this turn without an active swarm. For independent parallelizable tasks, read plugin \`skills/swarm/SKILL.md\` and use \`/swarm\`. If these edits are tightly coupled sequential work, retry this edit once to continue.`,
+        reason: `Blocked by discipline-guard hook: ${state.editedFiles.length} distinct source files touched in this turn without an active swarm or user decision. Call \`ask_question\` (with \`(Recommended)\` first) asking whether to coordinate with \`/swarm\` or proceed sequentially in single-agent mode, OR read plugin \`skills/swarm/SKILL.md\`, check live models/quota, and spawn a swarm.`,
       };
     }
 

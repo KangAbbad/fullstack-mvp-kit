@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { handlePreInvocation, handlePreToolUse } from '../hooks/discipline-guard.mjs'
-import { evaluateStop, getVerificationStatusInTurn } from '../hooks/stop-guard.mjs'
+import {
+  analyzeStagingPrTurn,
+  evaluateStop,
+  getVerificationStatusInTurn,
+} from '../hooks/stop-guard.mjs'
 
 const PLUGIN_ROOT = resolve(import.meta.dirname, '..')
 const EDIT_GUARD = join(PLUGIN_ROOT, 'hooks', 'edit-guard.mjs')
@@ -118,7 +122,7 @@ describe('hooks/discipline-guard.mjs', () => {
     })
   })
 
-  it('emits one-time /swarm threshold nudge on 3rd distinct source file edit', () => {
+  it('blocks 3rd distinct source file edit until ask_question or active swarm', () => {
     withTempDir((dir) => {
       const stateFile = join(dir, 'state.json')
       const base = { conversationId: 'c4', lastUserInput: 'refactor three modules', cwd: dir }
@@ -144,7 +148,35 @@ describe('hooks/discipline-guard.mjs', () => {
       assert.equal(third.decision, 'deny')
       assert.match(third.reason, /3 distinct source files/)
 
-      // Retry passes (one-time nudge)
+      // Blind retry stays blocked until ask_question or swarm activation
+      const retryBlocked = handlePreToolUse(
+        { ...base, toolCall: { name: 'edit_file', args: { Path: 'src/c.ts' } } },
+        { stateFile },
+      )
+      assert.equal(retryBlocked.decision, 'deny')
+
+      // Asking user via ask_question (with (Recommended)) resolves the gate
+      assert.equal(
+        handlePreToolUse(
+          {
+            ...base,
+            toolCall: {
+              name: 'ask_question',
+              args: {
+                questions: [
+                  {
+                    question: 'How should we proceed?',
+                    options: ['(Recommended) Sequential single-agent', 'Run /swarm in parallel'],
+                  },
+                ],
+              },
+            },
+          },
+          { stateFile },
+        ).decision,
+        'allow',
+      )
+
       assert.equal(
         handlePreToolUse(
           { ...base, toolCall: { name: 'edit_file', args: { Path: 'src/c.ts' } } },
@@ -432,5 +464,48 @@ describe('PR 1 deterministic extensions: edit-guard, safety-guard, stop-guard', 
       assert.equal(missingCapture.decision, 'continue')
       assert.match(missingCapture.reason, /ui:capture/)
     })
+  })
+
+  it('recognizes backgrounded gh pr merge completions in analyzeStagingPrTurn', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: 'merge it' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr create --base staging --head feat/a --title t --body b"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content: 'https://github.com/KangAbbad/fullstack-mvp-kit/pull/339',
+      },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr merge 339 --squash --delete-branch"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'RUNNING',
+        content: 'Tool is running as a background task with task id: conv/task-646',
+      },
+      {
+        type: 'SYSTEM_MESSAGE',
+        content:
+          'sender=conv/task-646 content=Task finished with result:\nCommand exited with code 0.\nSquashed and merged pull request KangAbbad/fullstack-mvp-kit#339',
+      },
+    ]
+    const analysis = analyzeStagingPrTurn(entries)
+    assert.deepEqual(analysis.unmergedStagingPrs, [])
+    assert.equal(analysis.mergedStagingCount, 1)
   })
 })
