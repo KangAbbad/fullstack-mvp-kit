@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
@@ -202,6 +202,56 @@ describe('mcp/setup-server.mjs JSON-RPC protocol', () => {
       )
       assert.equal(testUnset.result.structuredContent.ok, false)
       assert.equal(testUnset.result.structuredContent.status, 'UNKNOWN')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('responds to stdio initialize through symlink and minimal GUI PATH launcher', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fmk-stdio-'))
+    try {
+      const linkRoot = join(dir, 'linked-plugin')
+      symlinkSync(PLUGIN_ROOT, linkRoot)
+      const initMsg = `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } })}\n`
+
+      const runStdio = (cmd, args, env) =>
+        new Promise((resolveRun, rejectRun) => {
+          const child = spawn(cmd, args, { env })
+          let stdout = ''
+          let stderr = ''
+          child.stdout.on('data', (chunk) => {
+            stdout += chunk.toString('utf8')
+          })
+          child.stderr.on('data', (chunk) => {
+            stderr += chunk.toString('utf8')
+          })
+          child.on('error', rejectRun)
+          child.on('close', (status) => resolveRun({ status, stdout, stderr }))
+          child.stdin.end(initMsg)
+        })
+
+      // 1. Direct node invocation through a symlinked plugin root
+      const symlinkRes = await runStdio(
+        process.execPath,
+        [join(linkRoot, 'mcp', 'setup-server.mjs'), `--data-dir=${join(dir, 'data')}`],
+        process.env,
+      )
+      assert.equal(symlinkRes.status, 0, symlinkRes.stderr)
+      const symlinkParsed = JSON.parse(symlinkRes.stdout.trim())
+      assert.equal(symlinkParsed.result.serverInfo.name, 'fullstack-mvp-kit-setup')
+
+      // 2. Launcher script under minimal GUI PATH (with symlinked plugin root)
+      const launcherRes = await runStdio(
+        '/bin/sh',
+        [join(linkRoot, 'mcp', 'run-setup-server.sh'), `--data-dir=${join(dir, 'data')}`],
+        {
+          HOME: process.env.HOME || '',
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        },
+      )
+      assert.equal(launcherRes.status, 0, launcherRes.stderr)
+      const launcherParsed = JSON.parse(launcherRes.stdout.trim())
+      assert.equal(launcherParsed.result.serverInfo.name, 'fullstack-mvp-kit-setup')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
