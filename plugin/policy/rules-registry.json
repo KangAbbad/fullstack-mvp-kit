@@ -251,6 +251,10 @@
     {
       "pattern": "Affordances and semantic color",
       "ruleId": "ui-no-clickable-div-no-sub14-no-antd"
+    },
+    {
+      "pattern": "Isolation:",
+      "ruleId": "skill-domain-design-guidance"
     }
   ],
   "rules": [
