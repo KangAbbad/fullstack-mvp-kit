@@ -290,10 +290,15 @@ export function analyzeStagingPrTurn(entries) {
       const content = String(entry?.content ?? "");
       const sender = content.match(SYSTEM_SENDER_RE)?.[1];
       const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
-      if (sender && bgTaskPrMap.has(sender) && exitMatch) {
-        const pr = bgTaskPrMap.get(sender);
-        if (exitMatch[1] !== "0") {
+      if (sender && bgTaskPrMap.has(sender)) {
+        const { action, pr } = bgTaskPrMap.get(sender);
+        if (exitMatch && exitMatch[1] !== "0") {
           failedPrs.add(pr);
+        } else if (
+          action === "merge" &&
+          ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
+        ) {
+          mergedPrs.add(pr);
         }
       }
       continue;
@@ -331,7 +336,7 @@ export function analyzeStagingPrTurn(entries) {
         if (status === "RUNNING") {
           const taskId = content.match(TASK_ID_RE)?.[1];
           if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
-            bgTaskPrMap.set(taskId, prNum);
+            bgTaskPrMap.set(taskId, { action: cmd.action, pr: prNum });
           }
           continue;
         }
