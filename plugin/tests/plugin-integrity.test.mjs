@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const AGENTS_MAX_BYTES = 24 * 1024;
+const POLICY_MD_MAX_BYTES = 8192;
 
 describe("plugin.json integrity", () => {
   const manifestPath = join(ROOT, "plugin.json");
@@ -200,14 +200,26 @@ describe("hooks.json integrity", () => {
 describe("rules/AGENTS.md constraints", () => {
   const agentsPath = join(ROOT, "rules", "AGENTS.md");
 
-  it("exists, is non-empty, and stays strictly under 24 KB", () => {
+  it("exists, is non-empty, and stays at or below 8 KB (8192 bytes)", () => {
     assert.ok(existsSync(agentsPath), "rules/AGENTS.md must exist");
     const stats = statSync(agentsPath);
     assert.ok(stats.size > 0, "rules/AGENTS.md must not be empty");
     assert.ok(
-      stats.size < AGENTS_MAX_BYTES,
-      `rules/AGENTS.md is ${stats.size} bytes, exceeding ${AGENTS_MAX_BYTES} bytes (24 KB)`,
+      stats.size <= POLICY_MD_MAX_BYTES,
+      `rules/AGENTS.md is ${stats.size} bytes, exceeding ${POLICY_MD_MAX_BYTES} bytes (8 KB)`,
     );
+  });
+
+  it("keeps all plugin/rules/*.md files at or below 8 KB (8192 bytes)", () => {
+    const rulesDir = join(ROOT, "rules");
+    for (const entry of readdirSync(rulesDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      const stats = statSync(join(rulesDir, entry.name));
+      assert.ok(
+        stats.size <= POLICY_MD_MAX_BYTES,
+        `rules/${entry.name} is ${stats.size} bytes, exceeding ${POLICY_MD_MAX_BYTES} bytes (8 KB)`,
+      );
+    }
   });
 
   it("references domain skills that exist in skills/", () => {
@@ -295,11 +307,10 @@ describe("skills/ frontmatter integrity", () => {
         `skills/${dir}/SKILL.md missing frontmatter description`,
       );
 
-      const body = content.slice(fmMatch[0].length);
-      const bodyBytes = Buffer.byteLength(body, "utf8");
+      const totalBytes = Buffer.byteLength(content, "utf8");
       assert.ok(
-        bodyBytes <= 24000,
-        `skills/${dir}/SKILL.md body is ${bodyBytes} bytes, exceeding Antigravity's 24000-byte load limit`,
+        totalBytes <= POLICY_MD_MAX_BYTES,
+        `skills/${dir}/SKILL.md is ${totalBytes} bytes, exceeding the ${POLICY_MD_MAX_BYTES}-byte (8 KB) hard cap`,
       );
     });
   }
