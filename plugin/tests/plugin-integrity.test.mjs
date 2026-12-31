@@ -441,14 +441,18 @@ describe("plugin content & link integrity", () => {
     const cfg = JSON.parse(raw);
     const server = cfg?.mcpServers?.["setup-wizard"];
     assert.ok(server, "mcpServers.setup-wizard entry must exist");
-    assert.equal(server.command, "node");
+    assert.equal(server.command, "/bin/sh");
     assert.ok(
-      server.args.some((a) => a.includes("${PLUGIN_ROOT}/mcp/setup-server.mjs")),
-      "setup-wizard must reference ${PLUGIN_ROOT}/mcp/setup-server.mjs",
+      server.args.some((a) => a.includes("${PLUGIN_ROOT}/mcp/run-setup-server.sh")),
+      "setup-wizard must reference ${PLUGIN_ROOT}/mcp/run-setup-server.sh",
     );
     assert.ok(
       server.args.some((a) => a.includes("${PLUGIN_DATA}")),
       "setup-wizard must pass ${PLUGIN_DATA}",
+    );
+    assert.ok(
+      existsSync(join(ROOT, "mcp", "run-setup-server.sh")),
+      "plugin/mcp/run-setup-server.sh must exist",
     );
     assert.ok(
       existsSync(join(ROOT, "mcp", "setup-server.mjs")),
