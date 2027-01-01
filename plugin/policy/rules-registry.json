@@ -710,6 +710,17 @@
       "summary": "Binary on/off data toggles use the shadcn/ui Base UI Switch in a horizontal Field, not a checkbox or custom toggle."
     },
     {
+      "id": "ui-responsive-pair-and-dialog-close",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether a label+value pair fits comfortably side-by-side versus needing vertical stacking, and whether a dialog already offers footer dismiss controls making a top-right X redundant, depend on container width and content intent.",
+      "summary": "Stack label above value in narrow cards/dialogs/mobile instead of cramped side-by-side wrapping, and omit top-right close X on footer-driven dialogs."
+    },
+    {
       "id": "secrets-no-plaintext-write",
       "sourceFile": "plugin/rules/AGENTS.md",
       "kind": "invariant",
