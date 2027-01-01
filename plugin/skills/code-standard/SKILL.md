@@ -91,6 +91,7 @@ Before changing code:
 | Tailwind conditionals    | `className={isActive ? 'bg-blue' : 'bg-gray'}`  | Use `clsx` for conditional classes                       |
 | Hand-rolled forms        | `useState` + `safeParse` / custom `FormField`   | `@tanstack/react-form` + shadcn `Field*` (Standard Schema) |
 | Phone number input       | Bare `<Input type="tel">`                        | `PhoneInput` (`InputGroup` + `Combobox` multi-country / `InputGroupText` single) |
+| Binary data toggle       | `<Checkbox>` / custom `<button>` on-off         | shadcn Base UI `Switch` in `Field orientation="horizontal"` |
 
 ## References
 

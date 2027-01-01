@@ -114,6 +114,10 @@
       "ruleId": "ui-phone-input-country-prefix"
     },
     {
+      "pattern": "Binary on/off data toggles",
+      "ruleId": "ui-switch-data-toggle"
+    },
+    {
       "pattern": "No decorative sparkle icons",
       "ruleId": "ui-no-sparkle-icon"
     },
@@ -692,6 +696,17 @@
       "fixtures": [],
       "waiverReason": "Whether an input collects a phone number, and whether the app targets one country (InputGroupText prefix) or several (searchable Combobox prefix), depends on product intent and requires judgment review.",
       "summary": "Phone number inputs use InputGroup with a country dial-code prefix: searchable Combobox for multi-country apps, InputGroupText for single-country apps."
+    },
+    {
+      "id": "ui-switch-data-toggle",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether a control represents a binary on/off data toggle (active/inactive) rather than a multi-select choice or an action depends on product intent and requires judgment review.",
+      "summary": "Binary on/off data toggles use the shadcn/ui Base UI Switch in a horizontal Field, not a checkbox or custom toggle."
     },
     {
       "id": "secrets-no-plaintext-write",
