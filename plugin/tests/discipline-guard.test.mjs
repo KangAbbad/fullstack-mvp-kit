@@ -155,7 +155,36 @@ describe('hooks/discipline-guard.mjs', () => {
       )
       assert.equal(retryBlocked.decision, 'deny')
 
-      // Asking user via ask_question (with (Recommended)) resolves the gate
+      // Unrelated ask_question must NOT clear the /swarm coordination gate
+      assert.equal(
+        handlePreToolUse(
+          {
+            ...base,
+            toolCall: {
+              name: 'ask_question',
+              args: {
+                questions: [
+                  {
+                    question: 'Which button label do you prefer?',
+                    options: ['(Recommended) Save changes', 'Confirm'],
+                  },
+                ],
+              },
+            },
+          },
+          { stateFile },
+        ).decision,
+        'allow',
+      )
+      assert.equal(
+        handlePreToolUse(
+          { ...base, toolCall: { name: 'edit_file', args: { Path: 'src/c.ts' } } },
+          { stateFile },
+        ).decision,
+        'deny',
+      )
+
+      // Asking user via ask_question about swarm/sequential coordination resolves the gate
       assert.equal(
         handlePreToolUse(
           {

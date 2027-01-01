@@ -12,6 +12,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateRubricWithJev } from "../scripts/eval-judgment.mjs";
 import {
+  readJudgmentTuning,
+  resolveEffectiveThreshold,
+} from "../scripts/jev-shadow-analytics.mjs";
+import {
   readSetupConfig,
   resolveTypesafeApiKey,
 } from "../scripts/secret-store.mjs";
@@ -271,23 +275,27 @@ function extractLastPrNumberFromOutput(text) {
   return last;
 }
 
-export function analyzeStagingPrTurn(entries) {
-  if (!Array.isArray(entries) || entries.length === 0) {
-    return { unmergedStagingPrs: [], mergedStagingCount: 0 };
-  }
-
+function findCurrentTurnStart(entries) {
   let turnStart = 0;
+  let userText = "";
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
     const type = String(entry?.type ?? "").toUpperCase();
     const role = String(entry?.role ?? "").toLowerCase();
     if (type === "USER_INPUT" || role === "user") {
+      userText = String(entry?.content ?? "");
       turnStart = i + 1;
       break;
     }
   }
+  return { turnStart, userText };
+}
 
-  const openedStagingPrs = new Set();
+function scanTurnGhPrEvents(
+  entries,
+  turnStart,
+  { onCreate, onListOrView, getFallbackPr, onMerged } = {},
+) {
   const mergedPrs = new Set();
   const closedPrs = new Set();
   const failedPrs = new Set();
@@ -316,6 +324,7 @@ export function analyzeStagingPrTurn(entries) {
           ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
         ) {
           mergedPrs.add(pr);
+          onMerged?.(pr);
         }
       }
       continue;
@@ -335,19 +344,24 @@ export function analyzeStagingPrTurn(entries) {
       const status = String(entry?.status ?? "").toUpperCase();
       const exitCode =
         entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-      const singleOpenedPr =
-        openedStagingPrs.size === 1 ? [...openedStagingPrs][0] : "";
 
       for (const cmd of prCommands) {
         if (cmd.action === "create") {
-          if (isStagingPrCreate(cmd.argsText) && exitCode === 0) {
-            const prNum = extractLastPrNumberFromOutput(content);
-            if (prNum) openedStagingPrs.add(prNum);
+          if (exitCode === 0) {
+            onCreate?.(cmd.argsText, content);
           }
           continue;
         }
 
-        const prNum = extractPrNumberFromArgs(cmd.argsText, singleOpenedPr);
+        if (cmd.action === "list" || cmd.action === "view") {
+          onListOrView?.(content);
+          continue;
+        }
+
+        const prNum = extractPrNumberFromArgs(
+          cmd.argsText,
+          getFallbackPr ? getFallbackPr() : "",
+        );
         if (!prNum) continue;
 
         if (status === "RUNNING") {
@@ -361,6 +375,7 @@ export function analyzeStagingPrTurn(entries) {
         if (cmd.action === "merge") {
           if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
             mergedPrs.add(prNum);
+            onMerged?.(prNum);
           } else if (
             status === "ERROR" ||
             (exitCode !== undefined && exitCode !== 0)
@@ -380,6 +395,32 @@ export function analyzeStagingPrTurn(entries) {
       }
     }
   }
+
+  return { mergedPrs, closedPrs, failedPrs };
+}
+
+export function analyzeStagingPrTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { unmergedStagingPrs: [], mergedStagingCount: 0 };
+  }
+
+  const { turnStart } = findCurrentTurnStart(entries);
+  const openedStagingPrs = new Set();
+
+  const { mergedPrs, closedPrs, failedPrs } = scanTurnGhPrEvents(
+    entries,
+    turnStart,
+    {
+      onCreate: (argsText, content) => {
+        if (isStagingPrCreate(argsText)) {
+          const prNum = extractLastPrNumberFromOutput(content);
+          if (prNum) openedStagingPrs.add(prNum);
+        }
+      },
+      getFallbackPr: () =>
+        openedStagingPrs.size === 1 ? [...openedStagingPrs][0] : "",
+    },
+  );
 
   const unmergedStagingPrs = [...openedStagingPrs].filter(
     (pr) => !mergedPrs.has(pr) && !closedPrs.has(pr) && !failedPrs.has(pr),
@@ -458,127 +499,37 @@ export function analyzeProdReleaseTurn(entries, lastUserInput = "") {
     return { promotedMain: false, unmergedBotPrs: [] };
   }
 
-  let turnStart = 0;
-  let userText = String(lastUserInput ?? "");
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i];
-    const type = String(entry?.type ?? "").toUpperCase();
-    const role = String(entry?.role ?? "").toLowerCase();
-    if (type === "USER_INPUT" || role === "user") {
-      if (!userText) userText = String(entry?.content ?? "");
-      turnStart = i + 1;
-      break;
-    }
-  }
-
+  const { turnStart, userText: detectedUserText } = findCurrentTurnStart(entries);
+  const userText = String(lastUserInput ?? "") || detectedUserText;
   let promotedMain = PROD_RELEASE_INTENT_RE.test(userText);
   const mainPrs = new Set();
   const openBotPrs = new Map();
-  const mergedPrs = new Set();
-  const closedPrs = new Set();
-  const failedPrs = new Set();
-  const bgTaskPrMap = new Map();
-  let pendingToolCalls = [];
 
-  for (let i = turnStart; i < entries.length; i += 1) {
-    const entry = entries[i];
-    const type = String(entry?.type ?? "").toUpperCase();
-
-    if (type === "PLANNER_RESPONSE" && Array.isArray(entry?.tool_calls)) {
-      pendingToolCalls = [...entry.tool_calls];
-      continue;
-    }
-
-    if (type === "SYSTEM_MESSAGE") {
-      const content = String(entry?.content ?? "");
-      const sender = content.match(SYSTEM_SENDER_RE)?.[1];
-      const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
-      if (sender && bgTaskPrMap.has(sender)) {
-        const { action, pr } = bgTaskPrMap.get(sender);
-        if (exitMatch && exitMatch[1] !== "0") {
-          failedPrs.add(pr);
-        } else if (
-          action === "merge" &&
-          ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
-        ) {
-          mergedPrs.add(pr);
-          if (mainPrs.has(pr)) promotedMain = true;
+  const { mergedPrs, closedPrs, failedPrs } = scanTurnGhPrEvents(
+    entries,
+    turnStart,
+    {
+      onCreate: (argsText, content) => {
+        if (isMainPromotionPrCreate(argsText)) {
+          const prNum = extractLastPrNumberFromOutput(content);
+          if (prNum) mainPrs.add(prNum);
         }
-      }
-      continue;
-    }
-
-    if (type === "GENERIC" && pendingToolCalls.length > 0) {
-      const toolCall = pendingToolCalls.shift();
-      if (toolCall?.name !== "run_command") continue;
-
-      const cmdLine = unwrapTranscriptArg(
-        toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine,
-      );
-      const prCommands = parseGhPrSegments(cmdLine);
-      if (prCommands.length === 0) continue;
-
-      const content = String(entry?.content ?? "");
-      const status = String(entry?.status ?? "").toUpperCase();
-      const exitCode =
-        entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-
-      for (const cmd of prCommands) {
-        if (cmd.action === "create") {
-          if (isMainPromotionPrCreate(cmd.argsText) && exitCode === 0) {
-            const prNum = extractLastPrNumberFromOutput(content);
-            if (prNum) mainPrs.add(prNum);
-          }
-          continue;
+      },
+      onListOrView: (content) => {
+        for (const [prNum, meta] of extractOpenBotPrsFromOutput(content)) {
+          const prev = openBotPrs.get(prNum);
+          openBotPrs.set(prNum, {
+            kind: meta.kind,
+            hasFailureOrConflict:
+              Boolean(prev?.hasFailureOrConflict) || meta.hasFailureOrConflict,
+          });
         }
-
-        if (cmd.action === "list" || cmd.action === "view") {
-          for (const [prNum, meta] of extractOpenBotPrsFromOutput(content)) {
-            const prev = openBotPrs.get(prNum);
-            openBotPrs.set(prNum, {
-              kind: meta.kind,
-              hasFailureOrConflict:
-                Boolean(prev?.hasFailureOrConflict) ||
-                meta.hasFailureOrConflict,
-            });
-          }
-          continue;
-        }
-
-        const prNum = extractPrNumberFromArgs(cmd.argsText, "");
-        if (!prNum) continue;
-
-        if (status === "RUNNING") {
-          const taskId = content.match(TASK_ID_RE)?.[1];
-          if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
-            bgTaskPrMap.set(taskId, { action: cmd.action, pr: prNum });
-          }
-          continue;
-        }
-
-        if (cmd.action === "merge") {
-          if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
-            mergedPrs.add(prNum);
-            if (mainPrs.has(prNum)) promotedMain = true;
-          } else if (
-            status === "ERROR" ||
-            (exitCode !== undefined && exitCode !== 0)
-          ) {
-            failedPrs.add(prNum);
-          }
-        } else if (cmd.action === "close") {
-          if (exitCode === 0) closedPrs.add(prNum);
-        } else if (cmd.action === "checks") {
-          if (
-            status === "ERROR" ||
-            (exitCode !== undefined && exitCode !== 0)
-          ) {
-            failedPrs.add(prNum);
-          }
-        }
-      }
-    }
-  }
+      },
+      onMerged: (prNum) => {
+        if (mainPrs.has(prNum)) promotedMain = true;
+      },
+    },
+  );
 
   if (!promotedMain) {
     return { promotedMain: false, unmergedBotPrs: [] };
@@ -790,6 +741,37 @@ function hasUiCaptureScript(cwd) {
   }
 }
 
+function hasBrowserSubagentInTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  const { turnStart } = findCurrentTurnStart(entries);
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    if (type !== "PLANNER_RESPONSE" || !Array.isArray(entry?.tool_calls)) {
+      continue;
+    }
+    for (const tc of entry.tool_calls) {
+      if (String(tc?.name ?? "") !== "invoke_subagent") continue;
+      const typeName = unwrapTranscriptArg(
+        tc?.args?.TypeName ?? tc?.args?.typeName ?? "",
+      );
+      if (typeName.toLowerCase() === "browser") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const MANUAL_UAT_HOMEWORK_RE =
+  /\b(?:user acceptance checklist|daftar uji manual|silakan\s+(?:anda\s+)?(?:uji|coba|cek)\s+(?:sendiri|manual))\b/i;
+
+const UI_VERIFY_BLOCKER_RE =
+  /\b(?:unable to verify|could not verify|cannot verify|blocked|tidak dapat diverifikasi|belum dapat diverifikasi|server unavailable|environment unavailable)\b/i;
+
+const USER_ASKED_CHECKLIST_RE =
+  /\b(?:checklist|uat|manual\s+steps?|langkah\s+uji)\b/i;
+
 export function evaluateStop(
   input,
   {
@@ -812,22 +794,32 @@ export function evaluateStop(
     : [];
   const reasons = [];
 
+  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
+  const ranBrowserSubagent = hasBrowserSubagentInTurn(transcriptEntries);
   const uiFiles = normalizedFiles.filter(
     (f) =>
       /(?:^|\/)apps\/web\/src\//i.test(f) &&
       !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(f),
   );
   if (uiFiles.length > 0) {
-    const hasHeader =
-      /\b(?:checklist|user acceptance|uat|langkah|cara uji|try it|verify|steps to test)\b/i.test(
-        lastAssistantText,
-      );
-    const listLines = String(lastAssistantText)
-      .split(/\r?\n/)
-      .filter((l) => /^\s*(?:\d+[.)]|[-*])\s+\S+/.test(l));
-    if (!(hasHeader && listLines.length >= 3)) {
+    const agentVerifiedUi =
+      (verifyStatus.ran && verifyStatus.allLatestPassed) ||
+      verifyStatus.ranUiCapture ||
+      ranBrowserSubagent;
+    const userAskedChecklist = USER_ASKED_CHECKLIST_RE.test(
+      String(input?.lastUserInput ?? ""),
+    );
+    const assignedManualHomework =
+      !userAskedChecklist && MANUAL_UAT_HOMEWORK_RE.test(lastAssistantText);
+    const statedHonestBlocker = UI_VERIFY_BLOCKER_RE.test(lastAssistantText);
+
+    if (assignedManualHomework) {
       reasons.push(
-        "UI files were modified (apps/web/src/). Before finishing, include a concise 3-5 step User Acceptance Checklist in plain end-user language so the user can verify the screen directly.",
+        "UI files were modified (apps/web/src/). Do NOT assign a manual User Acceptance Checklist or manual testing steps to the user. Run the verification yourself (tests/build/lint/ui:capture with exit_code: 0 or invoke_subagent(TypeName=\"browser\")) and report what you verified (or an honest blocker).",
+      );
+    } else if (!agentVerifiedUi && !statedHonestBlocker) {
+      reasons.push(
+        "UI files were modified (apps/web/src/) without agent-owned verification evidence in this turn. Do NOT push a manual User Acceptance Checklist onto the user: verify the screen yourself first (run tests/build/lint/ui:capture with exit_code: 0 or invoke_subagent(TypeName=\"browser\")), then report the verified summary (or state an honest environment blocker).",
       );
     }
   }
@@ -907,7 +899,6 @@ export function evaluateStop(
   }
 
   // Check 5: Anti-Fake-Green claim check (ALL latest verification commands must exit 0)
-  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
   if (
     normalizedFiles.length > 0 &&
     ZERO_ERROR_CLAIM_RE.test(String(lastAssistantText ?? "")) &&
@@ -958,6 +949,7 @@ export async function runJevStopShadow({
   lastAssistantText = "",
   fetchImpl,
   timeoutMs = 2500,
+  budgetMs = 3500,
 } = {}) {
   const cleanDir = typeof dataDir === "string" ? dataDir.trim() : "";
   if (!cleanDir || !Array.isArray(changedFiles) || changedFiles.length === 0) {
@@ -979,6 +971,7 @@ export async function runJevStopShadow({
   if (rubrics.length === 0) return null;
 
   const setupCfg = readSetupConfig(cleanDir);
+  const tuning = readJudgmentTuning(cleanDir);
   const keyInfo = resolveTypesafeApiKey({ dataDir: cleanDir, env });
   const credentialMode =
     keyInfo.source === "env" || keyInfo.source === "plugin_data"
@@ -991,38 +984,75 @@ export async function runJevStopShadow({
   });
 
   const ts = new Date().toISOString();
+  const perCallTimeoutMs = Math.max(1, Math.min(timeoutMs, budgetMs));
+  let budgetTimer;
+  const budgetExpired = new Promise((resolveExpired) => {
+    budgetTimer = setTimeout(() => resolveExpired("budget_exceeded"), budgetMs);
+  });
+
+  let verdicts;
+  try {
+    verdicts = await Promise.all(
+      rubrics.map(async (rubric) => {
+        const effectiveThreshold = resolveEffectiveThreshold(rubric, tuning);
+        const tunedRubric =
+          effectiveThreshold === rubric.threshold
+            ? rubric
+            : { ...rubric, threshold: effectiveThreshold };
+        if (!keyInfo.apiKey) {
+          return {
+            status: "UNKNOWN",
+            probability: null,
+            model: null,
+            latencyMs: 0,
+            reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
+          };
+        }
+        const call = evaluateRubricWithJev({
+          rubric: tunedRubric,
+          state: statePayload,
+          apiKey: keyInfo.apiKey,
+          endpoint: rubricsCfg.endpoint,
+          model: rubricsCfg.defaultModel,
+          fetchImpl,
+          timeoutMs: perCallTimeoutMs,
+        }).catch((err) => ({
+          status: "UNKNOWN",
+          probability: null,
+          model: null,
+          latencyMs: 0,
+          reason: `evaluator error: ${err?.name ?? "Error"}`,
+        }));
+        const winner = await Promise.race([call, budgetExpired]);
+        if (winner === "budget_exceeded") {
+          return {
+            status: "UNKNOWN",
+            probability: null,
+            model: null,
+            latencyMs: budgetMs,
+            reason: `shadow budget exceeded (${budgetMs}ms)`,
+          };
+        }
+        return winner;
+      }),
+    );
+  } finally {
+    clearTimeout(budgetTimer);
+  }
+
   const records = [];
   const failedRubrics = [];
-
-  for (const rubric of rubrics) {
-    let verdict;
-    if (!keyInfo.apiKey) {
-      verdict = {
-        status: "UNKNOWN",
-        score: null,
-        model: null,
-        latencyMs: 0,
-        reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
-      };
-    } else {
-      verdict = await evaluateRubricWithJev({
-        rubric,
-        state: statePayload,
-        apiKey: keyInfo.apiKey,
-        endpoint: rubricsCfg.endpoint,
-        model: rubricsCfg.defaultModel,
-        fetchImpl,
-        timeoutMs,
-      });
-    }
-
+  for (let i = 0; i < rubrics.length; i += 1) {
+    const rubric = rubrics[i];
+    const effectiveThreshold = resolveEffectiveThreshold(rubric, tuning);
+    const verdict = verdicts[i] ?? {};
     const record = {
       ts,
       rubricId: rubric.id,
       ruleId: rubric.ruleId,
       status: verdict.status ?? "UNKNOWN",
-      score: verdict.score ?? null,
-      threshold: rubric.threshold ?? null,
+      score: verdict.probability ?? verdict.score ?? null,
+      threshold: effectiveThreshold ?? null,
       model: verdict.model ?? null,
       latencyMs: verdict.latencyMs ?? 0,
       jevMode: setupCfg.jevMode,

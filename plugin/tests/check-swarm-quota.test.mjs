@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import {
   formatQuotaSummaryText,
@@ -186,5 +190,29 @@ describe('check-swarm-quota', () => {
     assert.match(text, /\| Pool \| Weekly % \| 5h % \| Zone \| Max Workers \| Next Reset \|/)
     assert.match(text, /Gemini Models \| 43% \| 74% \| Caution \| 2/)
     assert.match(text, /Claude and GPT models \| 0% \| disabled \| Critical \| 0/)
+  })
+
+  it('runs CLI main() when invoked through a symlink path', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fmk-quota-sym-'))
+    try {
+      const target = resolve(import.meta.dirname, '../scripts/check-swarm-quota.mjs')
+      const link = join(dir, 'check-swarm-quota.mjs')
+      symlinkSync(target, link)
+      const out = execFileSync(process.execPath, [link, '--input', join(dir, 'missing.json'), '--json'], {
+        encoding: 'utf8',
+      })
+      const parsed = JSON.parse(out)
+      assert.equal(parsed.ok, false)
+      assert.match(parsed.error, /Failed to read --input file/)
+    } catch (err) {
+      // Non-zero exit code is expected for missing --input, stdout must still contain JSON.
+      const out = String(err?.stdout ?? '')
+      assert.ok(out.trim().length > 0, 'symlink invocation must not exit silently')
+      const parsed = JSON.parse(out)
+      assert.equal(parsed.ok, false)
+      assert.match(parsed.error, /Failed to read --input file/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

@@ -463,7 +463,7 @@ export function handlePreInvocation(payload, options = {}) {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called. NEVER fall back to an external browser (chrome-devtools MCP, Playwright, Puppeteer, Selenium, or external Chrome/Safari/Firefox).`,
+            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called. NEVER fall back to an external browser or navigation automation (Playwright, Puppeteer, Selenium, external Chrome/Safari/Firefox, or Tier C chrome-devtools MCP tools).`,
           },
         },
       ],

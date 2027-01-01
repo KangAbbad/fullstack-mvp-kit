@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 55,
+    "minFixtureCount": 69,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -109,6 +109,10 @@
     {
       "pattern": "Motion, feedback, and overlays",
       "ruleId": "ui-motion-gate"
+    },
+    {
+      "pattern": "Forms and validation",
+      "ruleId": "ui-tanstack-form-standard"
     },
     {
       "pattern": "Every phone/mobile number input MUST",
@@ -473,8 +477,14 @@
         "plugin/hooks/browser-auth-guard.mjs",
         "plugin/tests/browser-auth-guard.test.mjs"
       ],
-      "fixtures": [],
-      "summary": "Forbid external browsers/automation and require autonomous env audit or user prompt before protected built-in browser flows."
+      "fixtures": [
+        "browser-devtools-tier-c-deny",
+        "browser-devtools-tier-b-force-ask",
+        "browser-external-binary-deny",
+        "browser-app-local-env-audit-deny",
+        "browser-devtools-tier-a-allow"
+      ],
+      "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
     },
     {
       "id": "swarm-explicit-model-tier-routing",
@@ -516,8 +526,27 @@
       "status": "enforced",
       "enforcement": ["stop-hook"],
       "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
-      "fixtures": ["stop-ui-missing-uat-continue", "stop-ui-valid-uat-allow"],
-      "summary": "Require a 3-5 step User Acceptance Checklist when UI files under apps/web/src/ change."
+      "fixtures": [
+        "stop-ui-missing-uat-continue",
+        "stop-ui-valid-uat-allow",
+        "stop-ui-manual-uat-homework-continue"
+      ],
+      "summary": "Require agent-owned UI verification (passing test/build/lint/ui:capture or built-in browser subagent, or an honest blocker) when apps/web/src/ changes, and block assigning manual User Acceptance Checklists to the user."
+    },
+    {
+      "id": "jev-shadow-auto-analytics-tuning",
+      "sourceFile": "plugin/README.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["session-start-hook", "stop-hook", "test"],
+      "enforcedBy": [
+        "plugin/scripts/jev-shadow-analytics.mjs",
+        "plugin/hooks/check-update.mjs",
+        "plugin/hooks/stop-guard.mjs",
+        "plugin/tests/jev-shadow-analytics.test.mjs"
+      ],
+      "fixtures": [],
+      "summary": "Auto-track Jev shadow telemetry from judgment-shadow.jsonl, safely auto-raise noisy rubric thresholds (+0.05, cap 0.90, 24h cooldown) in judgment-tuning.json, and alert on calibration readiness at SessionStart."
     },
     {
       "id": "ui-no-clickable-div-no-sub14-no-antd",
@@ -718,7 +747,18 @@
       "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
       "fixtures": [],
       "waiverReason": "Whether a label+value pair fits comfortably side-by-side versus needing vertical stacking, and whether a dialog already offers footer dismiss controls making a top-right X redundant, depend on container width and content intent.",
-      "summary": "Stack label above value in narrow cards/dialogs/mobile instead of cramped side-by-side wrapping, and omit top-right close X on footer-driven dialogs."
+      "summary": "Stack label above value in narrow cards/dialogs/mobile instead of cramped side-by-side wrapping, and omit top-right close X on footer-driven dialogs and FormDrawers."
+    },
+    {
+      "id": "ui-tanstack-form-standard",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether a component represents a form needing @tanstack/react-form + shadcn/ui Field* primitives versus a simple inline filter/search control depends on UI intent and requires judgment review.",
+      "summary": "Build forms with @tanstack/react-form (Standard Schema zod/v4-mini) and official shadcn/ui Field* primitives instead of hand-rolled useState + safeParse or custom FormField wrappers."
     },
     {
       "id": "secrets-no-plaintext-write",
@@ -826,7 +866,10 @@
       ],
       "fixtures": [
         "stop-release-open-bot-pr-continue",
-        "stop-release-bot-pr-merged-allow"
+        "stop-release-bot-pr-merged-allow",
+        "stop-release-ci-failed-allow",
+        "stop-release-dirty-conflict-allow",
+        "stop-release-manual-opt-out-allow"
       ],
       "summary": "Complete production releases end-to-end by re-checking transient UNKNOWN mergeStateStatus, merging green release-please and sync-main-to-staging PRs, and verifying the published release tag."
     },

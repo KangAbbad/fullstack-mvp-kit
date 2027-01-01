@@ -28,7 +28,7 @@ Third-party integrations (messaging, payments, email, webhooks):
 - Check API health, auth session, and database connectivity from terminal first using the real origin from config.
 - Test critical flows end-to-end with real UI interaction in the built-in browser across desktop, tablet, and mobile viewports; clean up test records afterward.
 - Capture Core Web Vitals, accessibility audit, network/console checks, and screenshots when requested.
-- Close with a 3-5 step User Acceptance Checklist in plain end-user language.
+- Summarize concrete flows verified by the agent (viewports, status codes, test/build results) or report honest environment blockers; do not assign manual testing homework to the user.
 
 ## Phase 5 Production Cutover
 

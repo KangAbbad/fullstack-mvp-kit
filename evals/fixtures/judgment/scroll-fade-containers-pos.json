@@ -1,0 +1,6 @@
+{
+  "id": "scroll-fade-containers-pos",
+  "rubricId": "judgment-scroll-fade-containers",
+  "label": "violation",
+  "state": "UI diff:\n+ <div data-slot=\"audit-log-list\" className=\"max-h-96 overflow-y-auto px-4\">\n+   {logList.map((row) => <AuditRow key={row.id} row={row} />)}\n+ </div>"
+}

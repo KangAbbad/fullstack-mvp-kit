@@ -24,6 +24,9 @@ const CORE_ARCH_EDIT_RE =
 const POLLING_PROMPT_RE =
   /\b(?:wait|check\s+status|poll|monitor|check\s+if\s+done|pantau|cek\s+status)\b/i;
 
+const SWARM_COORDINATION_ASK_RE =
+  /\b(?:swarm|parallel|paralel|sequential|berurutan|single[- ]agent|single[- ]session|wave|multi[- ]agent)\b/i;
+
 const POLL_TOOLS = new Set(["read_board", "manage_subagents", "manage_task"]);
 const MAX_CONSECUTIVE_POLLS = 2;
 
@@ -247,7 +250,16 @@ export function handlePreToolUse(payload, options = {}) {
         };
       }
     }
-    state.swarmGateResolved = true;
+    const mentionsSwarmCoordination = questions.some((q) => {
+      const text = [
+        String(q?.question ?? ""),
+        ...(Array.isArray(q?.options) ? q.options.map((o) => String(o ?? "")) : []),
+      ].join(" ");
+      return SWARM_COORDINATION_ASK_RE.test(text);
+    });
+    if (mentionsSwarmCoordination) {
+      state.swarmGateResolved = true;
+    }
     writeDisciplineState(stateFile, state);
     return { decision: "allow" };
   }

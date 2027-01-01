@@ -1,0 +1,6 @@
+{
+  "id": "tanstack-form-field-pos",
+  "rubricId": "judgment-tanstack-form-field",
+  "label": "violation",
+  "state": "UI diff:\n+ const [name, setName] = useState('')\n+ const [errors, setErrors] = useState<Record<string, string>>({})\n+ function handleSubmit() { const parsed = UserSchema.safeParse({ name }); if (!parsed.success) setErrors({ name: 'Required' }) }\n+ return <form onSubmit={handleSubmit}><FormField label=\"Name\"><Input value={name} onChange={(e) => setName(e.target.value)} /></FormField></form>"
+}

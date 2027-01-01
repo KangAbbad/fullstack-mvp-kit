@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Shadow-mode judgment evaluator (TypeSafe AI Jev). One-way escalation only.
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveTypesafeApiKey } from "./secret-store.mjs";
@@ -89,7 +89,12 @@ export async function evaluateRubricWithJev({ rubric, state, apiKey, endpoint, m
 }
 
 function isMainModule() {
-  return process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
 }
 
 async function main() {

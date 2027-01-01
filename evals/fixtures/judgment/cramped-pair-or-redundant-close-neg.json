@@ -1,0 +1,6 @@
+{
+  "id": "cramped-pair-or-redundant-close-neg",
+  "rubricId": "judgment-cramped-pair-or-redundant-close",
+  "label": "clean",
+  "state": "UI diff:\n+ <FormDrawer open title=\"Edit User\" footer={<FormDrawerFooter formId=\"u\" submitLabel=\"Save\" onCancel={close} />}>\n+   <div className=\"flex flex-col gap-1 max-w-sm\"><span className=\"text-muted-foreground\">Office supplies and refreshments</span><span className=\"font-semibold tabular-nums\">-Rp 1.250.000</span></div>\n+ </FormDrawer>"
+}
