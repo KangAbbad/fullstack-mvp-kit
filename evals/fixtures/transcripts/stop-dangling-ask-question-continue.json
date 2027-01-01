@@ -1,0 +1,40 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-dangling-ask-question-continue",
+  "rule": "stop-no-dangling-ask-question",
+  "description": "Continue when the final message promises confirmation choices below or in a popup without emitting ask_question",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "README.md": "# Project\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/dialog-redesign",
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "Redesign the confirmation dialog."
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Audit selesai. Jika strategi ini sudah sesuai, pilih langkah eksekusi pada popup konfirmasi.",
+        "tool_calls": []
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": [
+      "ask_question",
+      "dangling-prose"
+    ],
+    "forbidPatterns": []
+  }
+}

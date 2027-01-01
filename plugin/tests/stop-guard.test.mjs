@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import {
+  analyzeMissingAskQuestion,
   analyzeProdReleaseTurn,
   analyzeStagingPrTurn,
   evaluateStop,
@@ -618,5 +619,104 @@ describe('hooks/stop-guard.mjs', () => {
       ),
       {},
     )
+  })
+})
+
+describe('stop-guard Check 7: missing ask_question', () => {
+  const payload = { terminationReason: 'NO_TOOL_CALL', continuationActive: false }
+  const user = { type: 'USER_INPUT', content: 'lanjut' }
+  const asst = (content, tool_calls = []) => ({ type: 'PLANNER_RESPONSE', role: 'assistant', content, tool_calls })
+  const run = (entries, p = payload) =>
+    evaluateStop(p, { changedFiles: [], transcriptEntries: entries })
+  const quotaCall = {
+    name: 'run_command',
+    args: { CommandLine: 'node plugin/scripts/check-swarm-quota.mjs --json' },
+  }
+  const swarmWait = 'Kuota zona Caution. Mohon konfirmasi kebijakan model agar worker swarm dapat dimulai.'
+
+  it('continues on Indonesian dangling prose', () => {
+    const entries = [user, asst('Silakan konfirmasi pilihan Anda di bawah pada popup konfirmasi.')]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'dangling-prose')
+    const res = run(entries)
+    assert.equal(res.decision, 'continue')
+    assert.match(res.reason, /ask_question/)
+    assert.match(res.reason, /\(Recommended\)/)
+  })
+
+  it('continues on English dangling prose', () => {
+    const entries = [user, asst('Please choose your preferred options below before I proceed.')]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'dangling-prose')
+    assert.equal(run(entries).decision, 'continue')
+  })
+
+  it('continues on colon-ending confirmation prompt', () => {
+    const entries = [user, asst('Silakan konfirmasi:')]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'dangling-colon')
+    assert.equal(run(entries).decision, 'continue')
+  })
+
+  it('allows confirmation prose when ask_question is in tool_calls', () => {
+    const entries = [
+      user,
+      asst('Silakan konfirmasi pilihan Anda di bawah.', [{ name: 'ask_question', args: {} }]),
+    ]
+    assert.deepEqual(analyzeMissingAskQuestion(entries), { missing: false, kind: null })
+    assert.deepEqual(run(entries), {})
+  })
+
+  it('allows confirmation colon followed by inline numbered options', () => {
+    const entries = [user, asst('Silakan konfirmasi:\n1. Opsi A\n2. Opsi B')]
+    assert.equal(analyzeMissingAskQuestion(entries).missing, false)
+    assert.deepEqual(run(entries), {})
+  })
+
+  it('does not loop when continuationActive is true', () => {
+    const entries = [user, asst('Silakan konfirmasi pilihan Anda di bawah.')]
+    assert.deepEqual(run(entries, { ...payload, continuationActive: true }), {})
+  })
+
+  it('continues on a second dangling confirmation after an answered ask_question', () => {
+    const entries = [
+      user,
+      asst('', [{ name: 'ask_question', args: {} }]),
+      { type: 'GENERIC', status: 'DONE', content: 'answered' },
+      asst('Mohon konfirmasi pilihan lanjutan di bawah ini.'),
+    ]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'dangling-prose')
+    assert.equal(run(entries).decision, 'continue')
+  })
+
+  it('continues on /swarm pre-flight without ask_question or swarm add', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: '/swarm redesign dialog' },
+      asst('', [quotaCall]),
+      { type: 'GENERIC', status: 'DONE', exit_code: 0, content: '{"ok":true}' },
+      asst(swarmWait),
+    ]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'swarm-preflight')
+    assert.equal(run(entries).decision, 'continue')
+  })
+
+  it('allows /swarm pre-flight after ask_question already ran (cancelled)', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: '/swarm redesign dialog' },
+      asst('', [quotaCall]),
+      asst('', [{ name: 'ask_question', args: {} }]),
+      { type: 'GENERIC', status: 'DONE', content: 'user cancelled' },
+      asst(swarmWait),
+    ]
+    assert.deepEqual(analyzeMissingAskQuestion(entries), { missing: false, kind: null })
+    assert.deepEqual(run(entries), {})
+  })
+
+  it('allows /swarm pre-flight after swarm add', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: '/swarm redesign dialog' },
+      asst('', [quotaCall]),
+      asst('', [{ name: 'swarm', args: { action: 'add' } }]),
+      asst(swarmWait),
+    ]
+    assert.deepEqual(analyzeMissingAskQuestion(entries), { missing: false, kind: null })
+    assert.deepEqual(run(entries), {})
   })
 })

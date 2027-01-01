@@ -1,0 +1,54 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-dangling-ask-question-with-tool-allow",
+  "rule": "stop-no-dangling-ask-question",
+  "description": "Allow when confirmation prose is accompanied by an ask_question tool call in the final assistant entry",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "README.md": "# Project\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/dialog-redesign",
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "Redesign the confirmation dialog."
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Silakan konfirmasi pilihan di bawah sebelum saya membuat GitHub Issue dan memulai worker swarm.",
+        "tool_calls": [
+          {
+            "name": "ask_question",
+            "args": {
+              "questions": [
+                {
+                  "question": "Cakupan eksekusi?",
+                  "options": [
+                    "Run Wave 1 only (Recommended)",
+                    "Run full batch"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": [
+      "Missing `ask_question` tool call"
+    ]
+  }
+}
