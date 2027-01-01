@@ -11,10 +11,53 @@ const BROWSER_SLASH_RE = /(?:^|[\s,(])\/browser\b/i;
 const AUTH_SIGNAL_RE =
   /\b(?:login|log\s+in|sign\s+in|signin|sign\s+up|masuk|auth(?:enticat\w*)?|password|kata\s+sandi|passcode|credential(?:s)?|kredensial|oauth|sso|session|sesi|admin|dashboard|portal|checkout|billing|account|akun|settings|pengaturan|inbox|gmail|otp|2fa|mfa|logged\s+in|terlogin)\b/i;
 
-const LOCAL_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$/i;
+const LOCAL_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?|0:0:0:0:0:0:0:1)$/i;
 
 const CODE_FILE_EXT_RE =
-  /\.(?:[cm]?[jt]sx?|jsonc?|mjs|cjs|md|yml|yaml|sql|css|scss|html?|png|jpe?g|svg|webp|ico|env|vars|toml|lock|txt|log|map|sh|py|go|rs)$/i;
+  /\.(?:[cm]?[jt]sx?|jsonc?|mjs|cjs|md|mdx|yml|yaml|sql|css|scss|sass|less|html?|vue|svelte|astro|xml|csv|tsv|pdf|docx?|xlsx?|pptx?|wasm|png|jpe?g|svg|webp|avif|gif|bmp|ico|woff2?|ttf|otf|mp[34]|wav|webm|mov|zip|tar|gz|tgz|rar|7z|env|vars|toml|ini|cfg|conf|lock|txt|log|map|sh|py|go|rs|java|kt|rb|php|prisma|graphql|gql|hbs|ejs|pug|example|sample|dist|snap|patch|diff|bak|tmp)$/i;
+
+const HIGH_CONFIDENCE_BARE_TLDS = new Set([
+  "com", "org", "net", "edu", "gov", "mil", "int",
+  "io", "ai", "co", "gg", "ly", "vc", "biz", "xyz", "cloud",
+  "tech", "online", "store", "wiki", "agency", "digital", "studio",
+  "media", "email", "software", "systems", "solutions", "network",
+  "domains", "website", "hosting", "finance", "global", "world",
+  "uk", "de", "fr", "jp", "cn", "br", "au", "ca", "nl", "se",
+  "fi", "dk", "pl", "es", "pt", "mx", "ar", "cl", "ae", "sa",
+  "il", "tr", "ru", "ua", "sg", "hk", "tw", "kr", "nz", "za",
+  "ch", "eu", "asia",
+]);
+
+const AMBIGUOUS_VALID_TLDS = new Set([
+  "id", "app", "dev", "so", "sh", "to", "me", "be", "in", "is",
+  "at", "it", "no", "do", "go", "tv", "cc", "ws", "fm", "run",
+  "page", "open", "read", "show", "save", "click", "search", "data",
+  "link", "menu", "play", "call", "name", "style", "build", "docs",
+  "tools", "work", "live", "blog", "news", "site", "web", "design",
+]);
+
+const LOCAL_SPECIAL_TLDS = new Set(["local", "localhost", "test"]);
+
+const MANAGED_PUBLIC_SUFFIXES = new Set([
+  "workers.dev", "pages.dev", "vercel.app", "netlify.app",
+  "railway.app", "fly.dev", "web.app", "firebaseapp.com",
+  "supabase.co", "supabase.in", "github.io", "gitlab.io",
+  "onrender.com", "herokuapp.com", "cloudfront.net",
+  "amazonaws.com", "azurewebsites.net", "googleusercontent.com",
+  "boxd.sh", "co.id", "my.id", "web.id", "or.id", "ac.id",
+  "go.id", "sch.id", "co.uk", "org.uk", "com.au", "co.jp",
+  "co.kr", "com.br", "com.sg",
+]);
+
+const UNAMBIGUOUS_JS_GLOBAL_RE =
+  /^(?:document|window|globalthis|console|process|navigator|localstorage|sessionstorage|indexeddb|import|object|array|string|number|boolean|symbol|bigint|math|json|date|regexp|promise|error|reflect|proxy|buffer|intl|urlsearchparams|formdata|domexception|htmlelement|svgelement|mutationobserver|resizeobserver|intersectionobserver|visualviewport)$/i;
+
+const CODE_VAR_ROOT_RE =
+  /^(?:req|res|ctx|err|el|evt|fn|cb|props|state|params|query|body|config|options|meta|user|row|item|order|task|post|session|tenant|record|entry|node|event|element|dialog|modal|drawer|toast|router|form|input|button|sign|log|opt|check|built|fade|zoom|drop|plug|pop|e|t|i|n|r|s|v|x|y)$/i;
+
+const EXPLICIT_URL_RE = /\b(?:https?|wss?):\/\/[^\s"'`<>)]+/gi;
+const BARE_DOMAIN_CANDIDATE_RE =
+  /\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)\b/gi;
 
 const ENV_SEARCH_PATH_RE =
   /(?:^|\/)(?:\.env(?:\.[a-z0-9_-]+)?|\.dev\.vars(?:\.[a-z0-9_-]+)?|seed[^/]*\.[cm]?[jt]sx?|seed[^/]*\.sql|.*(?:fixture|auth|login|credential|e2e)[^/]*)$/i;
@@ -167,42 +210,145 @@ export function hasAuthSignal(text) {
 }
 
 function normalizeHost(raw) {
-  return String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/:\d+$/, "")
-    .replace(/\.$/, "");
+  let host = String(raw ?? "").trim().toLowerCase();
+  const bracketed = host.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketed) {
+    return bracketed[1].replace(/\.$/, "");
+  }
+  const colonCount = (host.match(/:/g) || []).length;
+  if (colonCount === 1) {
+    host = host.replace(/:\d+$/, "");
+  }
+  return host.replace(/\.$/, "");
 }
 
-export function extractHosts(text) {
+function parseExplicitUrlHost(rawUrl) {
+  const cleaned = String(rawUrl ?? "").replace(/[.,;:!?)'"`<>]+$/, "");
+  try {
+    return normalizeHost(new URL(cleaned).hostname);
+  } catch {
+    const match = cleaned.match(
+      /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/\s]+@)?([^/\s:?#"'`<>),;]+)/i,
+    );
+    return match ? normalizeHost(match[1]) : "";
+  }
+}
+
+function isValidIpv4(candidate) {
+  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(candidate)) return false;
+  const parts = candidate.split(".");
+  return parts.every((part) => {
+    const num = Number(part);
+    return num >= 0 && num <= 255 && String(num) === part;
+  });
+}
+
+function hasManagedPublicSuffix(labels) {
+  if (labels.length < 3) return false;
+  const suffix = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`;
+  return MANAGED_PUBLIC_SUFFIXES.has(suffix);
+}
+
+function hasInternalCamelCase(rawLabel) {
+  return /[a-z][A-Z]/.test(rawLabel);
+}
+
+function isBareHostCandidate({
+  rawCandidate,
+  candidate,
+  charBefore,
+  charAfter,
+  after,
+  allowAmbiguousMultiLabel,
+}) {
+  if (!candidate || candidate.length < 4) return false;
+  if (CODE_FILE_EXT_RE.test(candidate)) return false;
+  if (charBefore && "@\\/_$-.".includes(charBefore)) return false;
+  if (charAfter && "([_$".includes(charAfter)) return false;
+  if (/^\s*=(?!=)/.test(after)) return false;
+
+  if (/^\d+(?:\.\d+){3}$/.test(candidate)) {
+    if (charAfter === "-") return false;
+    return isValidIpv4(candidate);
+  }
+
+  const labels = candidate.split(".");
+  const rawLabels = rawCandidate.split(".");
+  const tld = labels[labels.length - 1];
+  if (!tld || tld.length < 2 || /^\d+$/.test(tld)) return false;
+
+  if (LOCAL_SPECIAL_TLDS.has(tld)) return true;
+  if (UNAMBIGUOUS_JS_GLOBAL_RE.test(labels[0])) return false;
+
+  const isHighConfidence = HIGH_CONFIDENCE_BARE_TLDS.has(tld);
+  const isAmbiguous = AMBIGUOUS_VALID_TLDS.has(tld);
+  if (!isHighConfidence && !isAmbiguous) return false;
+
+  if (isHighConfidence) {
+    const camelCount = rawLabels.filter(hasInternalCamelCase).length;
+    if (camelCount >= 2) return false;
+    return true;
+  }
+
+  // Ambiguous valid TLD (.id, .app, .dev, .in, .to, .me, .name, .save, etc.)
+  const hasPathOrPort =
+    /^\/[a-z0-9._~:/?#[\]@!$&'()*+,;=%-]*/i.test(after) ||
+    /^:\d{1,5}(?:[/?#\s"'`<>),;]|$)/.test(after);
+  if (hasManagedPublicSuffix(labels)) {
+    return !rawLabels.some(hasInternalCamelCase);
+  }
+  if (hasPathOrPort) {
+    return !rawLabels.some(hasInternalCamelCase);
+  }
+  if (CODE_VAR_ROOT_RE.test(labels[0])) return false;
+  if (rawLabels.some(hasInternalCamelCase)) return false;
+  if (allowAmbiguousMultiLabel && labels.length >= 3) return true;
+  return false;
+}
+
+export function extractHosts(text, { allowAmbiguousMultiLabel = false } = {}) {
   const hosts = new Set();
   const source = String(text ?? "");
 
-  for (const match of source.matchAll(/https?:\/\/([^/\s:?#"'`<>)]+)/gi)) {
-    const host = normalizeHost(match[1]);
+  // Pass 1: Explicit scheme URLs parsed via WHATWG URL, masked before bare scanning.
+  const masked = source.replace(EXPLICIT_URL_RE, (rawUrl) => {
+    const host = parseExplicitUrlHost(rawUrl);
     if (host) hosts.add(host);
-  }
+    return " ".repeat(rawUrl.length);
+  });
 
-  for (const match of source.matchAll(
+  // Pass 2: Explicit loopback / local hostnames (with optional port).
+  for (const match of masked.matchAll(
     /\b(localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?\b/gi,
   )) {
     hosts.add(normalizeHost(match[1]));
   }
+  for (const match of masked.matchAll(/\[::1\](?::\d+)?/g)) {
+    hosts.add("::1");
+  }
 
-  for (const match of source.matchAll(
-    /\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)\b/gi,
-  )) {
-    const candidate = normalizeHost(match[1]);
-    if (!candidate || candidate.length < 4) continue;
-    if (CODE_FILE_EXT_RE.test(candidate)) continue;
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(candidate)) {
+  // Pass 3: Bare domains / IPv4 with structural and TLD disambiguation.
+  for (const match of masked.matchAll(BARE_DOMAIN_CANDIDATE_RE)) {
+    const rawCandidate = match[1];
+    const start = match.index ?? 0;
+    const end = start + rawCandidate.length;
+    const candidate = normalizeHost(rawCandidate);
+    const charBefore = start > 0 ? masked[start - 1] : "";
+    const charAfter = end < masked.length ? masked[end] : "";
+    const after = masked.slice(end, end + 48);
+
+    if (
+      isBareHostCandidate({
+        rawCandidate,
+        candidate,
+        charBefore,
+        charAfter,
+        after,
+        allowAmbiguousMultiLabel,
+      })
+    ) {
       hosts.add(candidate);
-      continue;
     }
-    const tld = candidate.split(".").pop();
-    if (!tld || tld.length < 2 || /^\d+$/.test(tld)) continue;
-    hosts.add(candidate);
   }
 
   return [...hosts];
@@ -240,7 +386,9 @@ export function collectWorkspaceHosts(cwd, workspacePaths = []) {
       try {
         if (!existsSync(fullPath)) continue;
         const content = readFileSync(fullPath, "utf8");
-        for (const host of extractHosts(content)) {
+        for (const host of extractHosts(content, {
+          allowAmbiguousMultiLabel: true,
+        })) {
           // Ignore common documentation/registry/vendor hosts in package.json
           if (
             /(?:^|\.)(?:npmjs\.org|github\.com|gitlab\.com|cloudflare\.com|w3\.org|example\.com)$/i.test(
@@ -564,10 +712,18 @@ export function handlePreToolUse(payload, options = {}) {
     options.workspaceHosts ??
     collectWorkspaceHosts(payload?.cwd, payload?.workspacePaths);
 
-  let effective =
-    activeState && activeState.classification ? activeState : null;
+  const searchedRepoEnv = Boolean(activeState?.searchedRepoEnv);
+  const askedUser = Boolean(activeState?.askedUser);
+  const turnClassification =
+    activeState && activeState.classification ? activeState.classification : null;
 
-  if (effective && effective.classification === "app_local") {
+  let callClassification = turnClassification;
+  let callNeedsAuth = Boolean(activeState?.needsAuth);
+  let callExternalHosts = Array.isArray(activeState?.externalHosts)
+    ? activeState.externalHosts
+    : [];
+
+  if (turnClassification === "app_local") {
     const promptHosts = extractHosts(promptText);
     const hasPromptExternal = promptHosts.some(
       (host) => !hostMatchesWorkspace(host, knownHosts),
@@ -581,50 +737,75 @@ export function handlePreToolUse(payload, options = {}) {
         workspacePaths: payload?.workspacePaths,
         workspaceHosts: knownHosts,
       });
-      effective = {
-        ...effective,
-        classification: analysis.classification,
-        needsAuth: analysis.needsAuth,
-        externalHosts: analysis.externalHosts,
-      };
+      callClassification = analysis.classification;
+      callNeedsAuth = analysis.needsAuth;
+      callExternalHosts = analysis.externalHosts;
     }
-  }
-
-  if (!effective) {
+  } else if (turnClassification === "no_auth_signal") {
+    const userHosts = new Set(extractHosts(lastUserInput));
+    const promptNewExternalHosts = extractHosts(promptText).filter(
+      (host) => !hostMatchesWorkspace(host, knownHosts) && !userHosts.has(host),
+    );
+    if (promptNewExternalHosts.length > 0 && hasAuthSignal(promptText)) {
+      callClassification = "external_platform";
+      callNeedsAuth = true;
+      callExternalHosts = promptNewExternalHosts;
+    }
+  } else if (!turnClassification) {
     // Fallback when invoked without a matching PreInvocation state (e.g. unit call or follow-up prompt).
+    const promptHosts = extractHosts(promptText);
     const shouldInspect =
       hasBrowserSlashCommand(lastUserInput) ||
       hasAuthSignal(promptText) ||
-      extractHosts(promptText).some(isLocalHost);
+      promptHosts.some(isLocalHost);
     if (!shouldInspect) return { decision: "allow" };
 
-    const analysis = classifyBrowserRequest(combinedText, {
-      cwd: payload?.cwd,
-      workspacePaths: payload?.workspacePaths,
-      workspaceHosts: knownHosts,
-    });
-    effective = {
-      conversationId,
-      promptHash,
-      classification: analysis.classification,
-      needsAuth: analysis.needsAuth,
-      externalHosts: analysis.externalHosts,
-      searchedRepoEnv: Boolean(activeState?.searchedRepoEnv),
-      askedUser: Boolean(activeState?.askedUser),
-    };
+    const userHosts = extractHosts(lastUserInput);
+    const userAnalysis =
+      userHosts.length > 0
+        ? classifyBrowserRequest(lastUserInput, {
+            cwd: payload?.cwd,
+            workspacePaths: payload?.workspacePaths,
+            workspaceHosts: knownHosts,
+          })
+        : null;
+
+    if (userAnalysis && userAnalysis.classification === "no_auth_signal") {
+      const userHostSet = new Set(userHosts);
+      const promptNewExternalHosts = promptHosts.filter(
+        (host) => !hostMatchesWorkspace(host, knownHosts) && !userHostSet.has(host),
+      );
+      if (promptNewExternalHosts.length > 0 && hasAuthSignal(promptText)) {
+        callClassification = "external_platform";
+        callNeedsAuth = true;
+        callExternalHosts = promptNewExternalHosts;
+      } else {
+        callClassification = "no_auth_signal";
+        callNeedsAuth = false;
+        callExternalHosts = [];
+      }
+    } else {
+      const analysis = classifyBrowserRequest(combinedText, {
+        cwd: payload?.cwd,
+        workspacePaths: payload?.workspacePaths,
+        workspaceHosts: knownHosts,
+      });
+      callClassification = analysis.classification;
+      callNeedsAuth = analysis.needsAuth;
+      callExternalHosts = analysis.externalHosts;
+    }
   }
 
-  if (!effective.needsAuth || effective.classification === "no_auth_signal") {
+  // Never persist call-level classifications derived from Prompt into turn-level state;
+  // doing so poisons retries within the same turn after the Prompt is corrected.
+  if (!callNeedsAuth || callClassification === "no_auth_signal") {
     return { decision: "allow" };
   }
 
-  if (effective.classification === "external_platform") {
-    if (!effective.askedUser) {
-      writeState(stateFile, effective);
+  if (callClassification === "external_platform") {
+    if (!askedUser) {
       const target =
-        effective.externalHosts?.length > 0
-          ? ` (${effective.externalHosts.join(", ")})`
-          : "";
+        callExternalHosts.length > 0 ? ` (${callExternalHosts.join(", ")})` : "";
       return {
         decision: "deny",
         reason: `Blocked by browser-auth-guard hook: external platform${target} requires credentials or login outside the app under development. Call ask_question first so the user can choose to log in directly in the browser pane or provide credentials manually.`,
@@ -633,9 +814,8 @@ export function handlePreToolUse(payload, options = {}) {
     return { decision: "allow" };
   }
 
-  if (effective.classification === "app_local") {
-    if (!effective.searchedRepoEnv) {
-      writeState(stateFile, effective);
+  if (callClassification === "app_local") {
+    if (!searchedRepoEnv) {
       return {
         decision: "deny",
         reason:

@@ -1,0 +1,28 @@
+{
+  "id": "browser-app-local-js-chain-not-external",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "browser-builtin-only-auth-audit",
+  "description": "Classify localhost /browser QA prompt containing document.documentElement.classList.add and test email as app_local env audit, never external_platform",
+  "hook": "browser-auth-guard",
+  "viaSymlink": false,
+  "setup": {},
+  "payload": {
+    "hookEventName": "PreToolUse",
+    "conversationId": "eval-browser-js-chain-local",
+    "lastUserInput": "/browser cek dark mode di http://localhost:3760",
+    "toolCall": {
+      "name": "invoke_subagent",
+      "args": {
+        "TypeName": "browser",
+        "Role": "Browser QA",
+        "Prompt": "Open http://localhost:3760, toggle dark mode via document.documentElement.classList.add('dark'), and test user.id with test@mycorp.com."
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["search the repository"],
+    "forbidPatterns": ["external platform", "document\\.documentelement", "mycorp\\.com"]
+  }
+}
