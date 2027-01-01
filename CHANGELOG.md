@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.10-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.9-beta.2...v0.2.10-beta.2) (2027-01-01)
+
+
+### Features
+
+* **ui-ux:** prohibit cramped side-by-side pairs and redundant dialog close X ([#370](https://github.com/KangAbbad/fullstack-mvp-kit/issues/370)) ([7863587](https://github.com/KangAbbad/fullstack-mvp-kit/commit/786358741f56a8e4e293b98a1ab1d16ca32e9bd9)), refs [#369](https://github.com/KangAbbad/fullstack-mvp-kit/issues/369)
+
 ## [0.2.9-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.8-beta.2...v0.2.9-beta.2) (2027-01-01)
 
 
