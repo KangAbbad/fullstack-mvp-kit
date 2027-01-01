@@ -1,0 +1,66 @@
+{
+  "id": "stop-release-bot-pr-merged-allow",
+  "layer": "L2",
+  "category": "transcript-replay",
+  "rule": "release-prod-complete-release-please",
+  "description": "Allow stopping after the release-please PR is merged during a production release",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": true,
+    "gitBranch": "staging",
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "rilis ke prod"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "\"gh pr view 343 --repo KangAbbad/fullstack-mvp-kit --json number,title,headRefName,state,mergeStateStatus\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": "{\"number\":343,\"title\":\"chore(main): release 0.2.6-beta.2\",\"headRefName\":\"release-please--branches--main\",\"state\":\"OPEN\",\"mergeStateStatus\":\"CLEAN\"}"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "\"gh pr merge 343 --repo KangAbbad/fullstack-mvp-kit --squash\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": "Squashed and merged pull request KangAbbad/fullstack-mvp-kit#343"
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false,
+    "fullyIdle": true,
+    "lastUserInput": "rilis ke prod"
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

@@ -35,6 +35,15 @@ const PR_URL_RE =
 const MERGED_OUTPUT_RE =
   /\b(?:Squashed and merged|Merged pull request|Rebased and merged|already merged)\b/i;
 
+const PROD_RELEASE_INTENT_RE =
+  /\b(?:rilis(?:\s+ke)?\s+prod(?:uction)?|release\s+to\s+prod(?:uction)?|promote\s+(?:staging\s+)?to\s+main|deploy\s+(?:ke\s+|to\s+)?prod(?:uction)?)\b/i;
+
+const RELEASE_BOT_LINE_RE =
+  /(?:release-please--|\bchore\(main\):\s*release\b|chore\/sync-main-to-staging|\bsync\s+main\s+into\s+staging\b)/i;
+
+const BOT_CONFLICT_OR_FAILURE_RE =
+  /"mergeStateStatus"\s*:\s*"(?:DIRTY|CONFLICTING|BLOCKED)"|"mergeable"\s*:\s*"CONFLICTING"|"conclusion"\s*:\s*"(?:FAILURE|TIMED_OUT|CANCELLED|ACTION_REQUIRED)"/i;
+
 const POLICY_MD_RE =
   /(?:^|\/)plugin\/(?:rules\/[^/]+\.md|skills\/[^/]+\/SKILL\.md)$/i;
 const POLICY_ENFORCER_RE =
@@ -214,7 +223,7 @@ function parseGhPrSegments(commandLine) {
 
   for (const rawSeg of segments) {
     const seg = stripLeadingEnvAssignments(rawSeg);
-    const match = seg.match(/^gh\s+pr\s+(create|merge|close|checks)\b(.*)$/);
+    const match = seg.match(/^gh\s+pr\s+(create|merge|close|checks|list|view)\b(.*)$/);
     if (!match) continue;
     commands.push({ action: match[1], argsText: match[2] ?? "" });
   }
@@ -372,6 +381,212 @@ export function analyzeStagingPrTurn(entries) {
   ).length;
 
   return { unmergedStagingPrs, mergedStagingCount };
+}
+
+function isMainPromotionPrCreate(argsText) {
+  if (/(?:^|\s)--draft(?=\s|$)/.test(argsText)) return false;
+  const targetsMain =
+    /(?:^|\s)(?:--base(?:=|\s+)|-B\s+)["']?main["']?(?=\s|$)/.test(argsText);
+  const fromStaging =
+    /(?:^|\s)(?:--head(?:=|\s+)|-H\s+)["']?staging["']?(?=\s|$)/.test(argsText);
+  return targetsMain && fromStaging;
+}
+
+function extractOpenBotPrsFromOutput(content) {
+  const found = new Map();
+  const text = String(content ?? "");
+  if (!RELEASE_BOT_LINE_RE.test(text)) return found;
+
+  const trimmed = text.trim();
+  const jsonStart = trimmed.search(/[[{]/);
+  if (jsonStart !== -1) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart));
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        const num = String(item.number ?? "").trim();
+        if (!/^\d+$/.test(num)) continue;
+        const state = String(item.state ?? "OPEN").toUpperCase();
+        if (state && state !== "OPEN") continue;
+        const head = String(item.headRefName ?? "");
+        const title = String(item.title ?? "");
+        if (!RELEASE_BOT_LINE_RE.test(`${head} ${title}`)) continue;
+        const rawItem = JSON.stringify(item);
+        const kind = /sync-main-to-staging|sync\s+main\s+into\s+staging/i.test(
+          `${head} ${title}`,
+        )
+          ? "sync-main-to-staging"
+          : "release-please";
+        found.set(num, {
+          kind,
+          hasFailureOrConflict: BOT_CONFLICT_OR_FAILURE_RE.test(rawItem),
+        });
+      }
+      if (found.size > 0) return found;
+    } catch {
+      // Fall through to plain-text line parsing for `gh pr list` table output.
+    }
+  }
+
+  for (const line of text.split(/\r?\n/)) {
+    if (!RELEASE_BOT_LINE_RE.test(line)) continue;
+    const match = line.match(/^\s*#?(\d+)\s+/);
+    if (!match) continue;
+    const num = match[1];
+    const kind = /sync-main-to-staging|sync\s+main\s+into\s+staging/i.test(line)
+      ? "sync-main-to-staging"
+      : "release-please";
+    found.set(num, {
+      kind,
+      hasFailureOrConflict: BOT_CONFLICT_OR_FAILURE_RE.test(text),
+    });
+  }
+  return found;
+}
+
+export function analyzeProdReleaseTurn(entries, lastUserInput = "") {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { promotedMain: false, unmergedBotPrs: [] };
+  }
+
+  let turnStart = 0;
+  let userText = String(lastUserInput ?? "");
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    const role = String(entry?.role ?? "").toLowerCase();
+    if (type === "USER_INPUT" || role === "user") {
+      if (!userText) userText = String(entry?.content ?? "");
+      turnStart = i + 1;
+      break;
+    }
+  }
+
+  let promotedMain = PROD_RELEASE_INTENT_RE.test(userText);
+  const mainPrs = new Set();
+  const openBotPrs = new Map();
+  const mergedPrs = new Set();
+  const closedPrs = new Set();
+  const failedPrs = new Set();
+  const bgTaskPrMap = new Map();
+  let pendingToolCalls = [];
+
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+
+    if (type === "PLANNER_RESPONSE" && Array.isArray(entry?.tool_calls)) {
+      pendingToolCalls = [...entry.tool_calls];
+      continue;
+    }
+
+    if (type === "SYSTEM_MESSAGE") {
+      const content = String(entry?.content ?? "");
+      const sender = content.match(SYSTEM_SENDER_RE)?.[1];
+      const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
+      if (sender && bgTaskPrMap.has(sender)) {
+        const { action, pr } = bgTaskPrMap.get(sender);
+        if (exitMatch && exitMatch[1] !== "0") {
+          failedPrs.add(pr);
+        } else if (
+          action === "merge" &&
+          ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
+        ) {
+          mergedPrs.add(pr);
+          if (mainPrs.has(pr)) promotedMain = true;
+        }
+      }
+      continue;
+    }
+
+    if (type === "GENERIC" && pendingToolCalls.length > 0) {
+      const toolCall = pendingToolCalls.shift();
+      if (toolCall?.name !== "run_command") continue;
+
+      const cmdLine = unwrapTranscriptArg(
+        toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine,
+      );
+      const prCommands = parseGhPrSegments(cmdLine);
+      if (prCommands.length === 0) continue;
+
+      const content = String(entry?.content ?? "");
+      const status = String(entry?.status ?? "").toUpperCase();
+      const exitCode =
+        entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
+
+      for (const cmd of prCommands) {
+        if (cmd.action === "create") {
+          if (isMainPromotionPrCreate(cmd.argsText) && exitCode === 0) {
+            const prNum = extractLastPrNumberFromOutput(content);
+            if (prNum) mainPrs.add(prNum);
+          }
+          continue;
+        }
+
+        if (cmd.action === "list" || cmd.action === "view") {
+          for (const [prNum, meta] of extractOpenBotPrsFromOutput(content)) {
+            const prev = openBotPrs.get(prNum);
+            openBotPrs.set(prNum, {
+              kind: meta.kind,
+              hasFailureOrConflict:
+                Boolean(prev?.hasFailureOrConflict) ||
+                meta.hasFailureOrConflict,
+            });
+          }
+          continue;
+        }
+
+        const prNum = extractPrNumberFromArgs(cmd.argsText, "");
+        if (!prNum) continue;
+
+        if (status === "RUNNING") {
+          const taskId = content.match(TASK_ID_RE)?.[1];
+          if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
+            bgTaskPrMap.set(taskId, { action: cmd.action, pr: prNum });
+          }
+          continue;
+        }
+
+        if (cmd.action === "merge") {
+          if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
+            mergedPrs.add(prNum);
+            if (mainPrs.has(prNum)) promotedMain = true;
+          } else if (
+            status === "ERROR" ||
+            (exitCode !== undefined && exitCode !== 0)
+          ) {
+            failedPrs.add(prNum);
+          }
+        } else if (cmd.action === "close") {
+          if (exitCode === 0) closedPrs.add(prNum);
+        } else if (cmd.action === "checks") {
+          if (
+            status === "ERROR" ||
+            (exitCode !== undefined && exitCode !== 0)
+          ) {
+            failedPrs.add(prNum);
+          }
+        }
+      }
+    }
+  }
+
+  if (!promotedMain) {
+    return { promotedMain: false, unmergedBotPrs: [] };
+  }
+
+  const unmergedBotPrs = [...openBotPrs.entries()]
+    .filter(
+      ([pr, meta]) =>
+        !meta.hasFailureOrConflict &&
+        !mergedPrs.has(pr) &&
+        !closedPrs.has(pr) &&
+        !failedPrs.has(pr),
+    )
+    .map(([pr, meta]) => ({ pr, kind: meta.kind }));
+
+  return { promotedMain, unmergedBotPrs };
 }
 
 export function getAddedRuleLines(cwd, changedFiles) {
@@ -561,6 +776,19 @@ export function evaluateStop(
     ) {
       reasons.push(
         `A staging PR was merged in this turn, but the local repository is still on feature branch \`${currentBranch}\`. Complete mandatory post-merge cleanup before finishing: remove any associated worktree, switch to \`staging\`, run \`git fetch --prune\`, fast-forward local \`staging\`, and delete \`${currentBranch}\`.`,
+      );
+    }
+
+    const { unmergedBotPrs } = analyzeProdReleaseTurn(
+      transcriptEntries,
+      input?.lastUserInput,
+    );
+    if (unmergedBotPrs.length > 0) {
+      const botList = unmergedBotPrs
+        .map((item) => `#${item.pr} (${item.kind})`)
+        .join(", ");
+      reasons.push(
+        `Production release is incomplete: bot PR ${botList} is still open with no reported CI failure or merge conflict. Do not stop to ask the user: if \`mergeStateStatus\` is transiently \`UNKNOWN\`, re-check until GitHub computes mergeability; watch CI if pending; merge green conflict-free \`release-please--*\` / \`chore/sync-main-to-staging\` PRs; and verify the published release tag and \`staging\` sync. Stop only if CI fails, merge conflicts occur (\`DIRTY\`/\`CONFLICTING\`), or the user explicitly opted out for manual review.`,
       );
     }
   }
