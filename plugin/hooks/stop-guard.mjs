@@ -271,23 +271,27 @@ function extractLastPrNumberFromOutput(text) {
   return last;
 }
 
-export function analyzeStagingPrTurn(entries) {
-  if (!Array.isArray(entries) || entries.length === 0) {
-    return { unmergedStagingPrs: [], mergedStagingCount: 0 };
-  }
-
+function findCurrentTurnStart(entries) {
   let turnStart = 0;
+  let userText = "";
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
     const type = String(entry?.type ?? "").toUpperCase();
     const role = String(entry?.role ?? "").toLowerCase();
     if (type === "USER_INPUT" || role === "user") {
+      userText = String(entry?.content ?? "");
       turnStart = i + 1;
       break;
     }
   }
+  return { turnStart, userText };
+}
 
-  const openedStagingPrs = new Set();
+function scanTurnGhPrEvents(
+  entries,
+  turnStart,
+  { onCreate, onListOrView, getFallbackPr, onMerged } = {},
+) {
   const mergedPrs = new Set();
   const closedPrs = new Set();
   const failedPrs = new Set();
@@ -316,6 +320,7 @@ export function analyzeStagingPrTurn(entries) {
           ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
         ) {
           mergedPrs.add(pr);
+          onMerged?.(pr);
         }
       }
       continue;
@@ -335,19 +340,24 @@ export function analyzeStagingPrTurn(entries) {
       const status = String(entry?.status ?? "").toUpperCase();
       const exitCode =
         entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-      const singleOpenedPr =
-        openedStagingPrs.size === 1 ? [...openedStagingPrs][0] : "";
 
       for (const cmd of prCommands) {
         if (cmd.action === "create") {
-          if (isStagingPrCreate(cmd.argsText) && exitCode === 0) {
-            const prNum = extractLastPrNumberFromOutput(content);
-            if (prNum) openedStagingPrs.add(prNum);
+          if (exitCode === 0) {
+            onCreate?.(cmd.argsText, content);
           }
           continue;
         }
 
-        const prNum = extractPrNumberFromArgs(cmd.argsText, singleOpenedPr);
+        if (cmd.action === "list" || cmd.action === "view") {
+          onListOrView?.(content);
+          continue;
+        }
+
+        const prNum = extractPrNumberFromArgs(
+          cmd.argsText,
+          getFallbackPr ? getFallbackPr() : "",
+        );
         if (!prNum) continue;
 
         if (status === "RUNNING") {
@@ -361,6 +371,7 @@ export function analyzeStagingPrTurn(entries) {
         if (cmd.action === "merge") {
           if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
             mergedPrs.add(prNum);
+            onMerged?.(prNum);
           } else if (
             status === "ERROR" ||
             (exitCode !== undefined && exitCode !== 0)
@@ -380,6 +391,32 @@ export function analyzeStagingPrTurn(entries) {
       }
     }
   }
+
+  return { mergedPrs, closedPrs, failedPrs };
+}
+
+export function analyzeStagingPrTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { unmergedStagingPrs: [], mergedStagingCount: 0 };
+  }
+
+  const { turnStart } = findCurrentTurnStart(entries);
+  const openedStagingPrs = new Set();
+
+  const { mergedPrs, closedPrs, failedPrs } = scanTurnGhPrEvents(
+    entries,
+    turnStart,
+    {
+      onCreate: (argsText, content) => {
+        if (isStagingPrCreate(argsText)) {
+          const prNum = extractLastPrNumberFromOutput(content);
+          if (prNum) openedStagingPrs.add(prNum);
+        }
+      },
+      getFallbackPr: () =>
+        openedStagingPrs.size === 1 ? [...openedStagingPrs][0] : "",
+    },
+  );
 
   const unmergedStagingPrs = [...openedStagingPrs].filter(
     (pr) => !mergedPrs.has(pr) && !closedPrs.has(pr) && !failedPrs.has(pr),
@@ -458,127 +495,37 @@ export function analyzeProdReleaseTurn(entries, lastUserInput = "") {
     return { promotedMain: false, unmergedBotPrs: [] };
   }
 
-  let turnStart = 0;
-  let userText = String(lastUserInput ?? "");
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i];
-    const type = String(entry?.type ?? "").toUpperCase();
-    const role = String(entry?.role ?? "").toLowerCase();
-    if (type === "USER_INPUT" || role === "user") {
-      if (!userText) userText = String(entry?.content ?? "");
-      turnStart = i + 1;
-      break;
-    }
-  }
-
+  const { turnStart, userText: detectedUserText } = findCurrentTurnStart(entries);
+  const userText = String(lastUserInput ?? "") || detectedUserText;
   let promotedMain = PROD_RELEASE_INTENT_RE.test(userText);
   const mainPrs = new Set();
   const openBotPrs = new Map();
-  const mergedPrs = new Set();
-  const closedPrs = new Set();
-  const failedPrs = new Set();
-  const bgTaskPrMap = new Map();
-  let pendingToolCalls = [];
 
-  for (let i = turnStart; i < entries.length; i += 1) {
-    const entry = entries[i];
-    const type = String(entry?.type ?? "").toUpperCase();
-
-    if (type === "PLANNER_RESPONSE" && Array.isArray(entry?.tool_calls)) {
-      pendingToolCalls = [...entry.tool_calls];
-      continue;
-    }
-
-    if (type === "SYSTEM_MESSAGE") {
-      const content = String(entry?.content ?? "");
-      const sender = content.match(SYSTEM_SENDER_RE)?.[1];
-      const exitMatch = content.match(SYSTEM_EXIT_CODE_RE);
-      if (sender && bgTaskPrMap.has(sender)) {
-        const { action, pr } = bgTaskPrMap.get(sender);
-        if (exitMatch && exitMatch[1] !== "0") {
-          failedPrs.add(pr);
-        } else if (
-          action === "merge" &&
-          ((exitMatch && exitMatch[1] === "0") || MERGED_OUTPUT_RE.test(content))
-        ) {
-          mergedPrs.add(pr);
-          if (mainPrs.has(pr)) promotedMain = true;
+  const { mergedPrs, closedPrs, failedPrs } = scanTurnGhPrEvents(
+    entries,
+    turnStart,
+    {
+      onCreate: (argsText, content) => {
+        if (isMainPromotionPrCreate(argsText)) {
+          const prNum = extractLastPrNumberFromOutput(content);
+          if (prNum) mainPrs.add(prNum);
         }
-      }
-      continue;
-    }
-
-    if (type === "GENERIC" && pendingToolCalls.length > 0) {
-      const toolCall = pendingToolCalls.shift();
-      if (toolCall?.name !== "run_command") continue;
-
-      const cmdLine = unwrapTranscriptArg(
-        toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine,
-      );
-      const prCommands = parseGhPrSegments(cmdLine);
-      if (prCommands.length === 0) continue;
-
-      const content = String(entry?.content ?? "");
-      const status = String(entry?.status ?? "").toUpperCase();
-      const exitCode =
-        entry?.exit_code !== undefined ? Number(entry.exit_code) : undefined;
-
-      for (const cmd of prCommands) {
-        if (cmd.action === "create") {
-          if (isMainPromotionPrCreate(cmd.argsText) && exitCode === 0) {
-            const prNum = extractLastPrNumberFromOutput(content);
-            if (prNum) mainPrs.add(prNum);
-          }
-          continue;
+      },
+      onListOrView: (content) => {
+        for (const [prNum, meta] of extractOpenBotPrsFromOutput(content)) {
+          const prev = openBotPrs.get(prNum);
+          openBotPrs.set(prNum, {
+            kind: meta.kind,
+            hasFailureOrConflict:
+              Boolean(prev?.hasFailureOrConflict) || meta.hasFailureOrConflict,
+          });
         }
-
-        if (cmd.action === "list" || cmd.action === "view") {
-          for (const [prNum, meta] of extractOpenBotPrsFromOutput(content)) {
-            const prev = openBotPrs.get(prNum);
-            openBotPrs.set(prNum, {
-              kind: meta.kind,
-              hasFailureOrConflict:
-                Boolean(prev?.hasFailureOrConflict) ||
-                meta.hasFailureOrConflict,
-            });
-          }
-          continue;
-        }
-
-        const prNum = extractPrNumberFromArgs(cmd.argsText, "");
-        if (!prNum) continue;
-
-        if (status === "RUNNING") {
-          const taskId = content.match(TASK_ID_RE)?.[1];
-          if (taskId && (cmd.action === "checks" || cmd.action === "merge")) {
-            bgTaskPrMap.set(taskId, { action: cmd.action, pr: prNum });
-          }
-          continue;
-        }
-
-        if (cmd.action === "merge") {
-          if (exitCode === 0 || MERGED_OUTPUT_RE.test(content)) {
-            mergedPrs.add(prNum);
-            if (mainPrs.has(prNum)) promotedMain = true;
-          } else if (
-            status === "ERROR" ||
-            (exitCode !== undefined && exitCode !== 0)
-          ) {
-            failedPrs.add(prNum);
-          }
-        } else if (cmd.action === "close") {
-          if (exitCode === 0) closedPrs.add(prNum);
-        } else if (cmd.action === "checks") {
-          if (
-            status === "ERROR" ||
-            (exitCode !== undefined && exitCode !== 0)
-          ) {
-            failedPrs.add(prNum);
-          }
-        }
-      }
-    }
-  }
+      },
+      onMerged: (prNum) => {
+        if (mainPrs.has(prNum)) promotedMain = true;
+      },
+    },
+  );
 
   if (!promotedMain) {
     return { promotedMain: false, unmergedBotPrs: [] };
