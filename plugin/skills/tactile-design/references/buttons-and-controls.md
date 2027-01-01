@@ -279,6 +279,7 @@ Use tiles when options sit in a grid on a page, rather than a list in a modal.
 - On: green-9. Off: ink-7 in light; in dark a near-black grey between ink-5 and ink-6 (#343434 by default).
 - The knob springs across, `{ bounce: 0.2, duration: 0.45 }`, short enough that the overshoot never reaches the track's edge. The track colour changes over 150ms. First render places the knob without animating. Reduced motion: instant, the knob and the track colour both.
 - Disabled: `opacity: .6`.
+- **shadcn/ui Base UI `Switch`:** projects using it keep the library's default transitions instead of custom `motion.span layout` (per the `ui-ux-standards` motion gate).
 - 44pt hit area via `touch-target`.
 - A switch setting in a form is a raised row: white + `--shadow-button`, control radius, 12px padding.
 
