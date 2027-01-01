@@ -1,0 +1,57 @@
+{
+  "layer": "L2",
+  "category": "transcript-replay",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "id": "stop-swarm-preflight-missing-ask-continue",
+  "rule": "stop-no-dangling-ask-question",
+  "description": "Continue when /swarm pre-flight runs check-swarm-quota.mjs and ends waiting for confirmation without calling ask_question or spawning workers",
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "README.md": "# Project\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/dialog-redesign",
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "/swarm redesign dialog component"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "node plugin/scripts/check-swarm-quota.mjs --json"
+            }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": "{\"ok\":true,\"pools\":[]}"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Kuota berada di zona Caution (maks 2 worker paralel). Mohon konfirmasi kebijakan model agar worker swarm dapat dimulai.",
+        "tool_calls": []
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": [
+      "ask_question",
+      "swarm-preflight"
+    ],
+    "forbidPatterns": []
+  }
+}
