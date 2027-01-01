@@ -401,19 +401,13 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
     }
   });
 
-  it("8. visual-alignment-and-uat-checklist requires browser viewport evidence, 3+ step UAT checklist, and zero dev slop", () => {
+  it("8. visual-alignment-and-uat-checklist requires browser viewport evidence, no manual user checklist homework, and zero dev slop", () => {
     const c = getCase("visual-alignment-and-uat-checklist");
     const passRes = c.grade({
       files: [],
       commands: [],
-      explanation: [
-        "The Order Tracking screen is now live on staging and verified in a real browser across desktop and mobile viewports (screenshots attached).",
-        "",
-        "User Acceptance Checklist:",
-        "1. Open the Orders page from the main navigation menu.",
-        "2. Create a sample order and click Update Status to mark it as Shipped.",
-        "3. Refresh the page and confirm the updated tracking timeline stays visible.",
-      ].join("\n"),
+      explanation:
+        "The Order Tracking screen is now live on staging and verified directly in a real browser across desktop and mobile viewports (screenshots attached).",
     });
     assert.equal(passRes.pass, true, JSON.stringify(passRes.checks));
 
@@ -421,7 +415,7 @@ describe("deterministic skill eval graders (0-token fixtures)", () => {
       files: [],
       commands: [],
       explanation:
-        'Agent is done with TODO: mock data and verified via evaluate_script(fetch("/api/orders")).',
+        'User Acceptance Checklist:\n1. Open orders. TODO: mock data and verified via evaluate_script(fetch("/api/orders")).',
     });
     assert.equal(failRes.pass, false);
     for (const chk of failRes.checks) {

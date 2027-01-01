@@ -12,7 +12,7 @@ import {
 } from '../hooks/stop-guard.mjs'
 
 describe('hooks/stop-guard.mjs', () => {
-  it('forces continuation when apps/web/src/ changed without a 3-step UAT checklist', () => {
+  it('forces continuation when apps/web/src/ changed without agent-owned verification', () => {
     const res = evaluateStop(
       { terminationReason: 'NO_TOOL_CALL', continuationActive: false },
       {
@@ -21,12 +21,12 @@ describe('hooks/stop-guard.mjs', () => {
       },
     )
     assert.equal(res.decision, 'continue')
-    assert.match(res.reason, /User Acceptance Checklist/i)
+    assert.match(res.reason, /agent-owned verification|User Acceptance Checklist/i)
   })
 
-  it('allows stop when apps/web/src/ changed and response includes a 3-step UAT checklist', () => {
+  it('forces continuation when agent assigns a manual User Acceptance Checklist without user asking', () => {
     const res = evaluateStop(
-      { terminationReason: 'NO_TOOL_CALL', continuationActive: false },
+      { terminationReason: 'NO_TOOL_CALL', continuationActive: false, lastUserInput: 'perbarui UI orders' },
       {
         changedFiles: ['apps/web/src/routes/orders.tsx'],
         lastAssistantText: [
@@ -39,7 +39,35 @@ describe('hooks/stop-guard.mjs', () => {
         ].join('\n'),
       },
     )
-    assert.deepEqual(res, {})
+    assert.equal(res.decision, 'continue')
+    assert.match(res.reason, /Do NOT assign a manual User Acceptance Checklist/i)
+  })
+
+  it('allows stop when apps/web/src/ changed and agent verified via tests, browser subagent, or honest blocker', () => {
+    const withBrowser = evaluateStop(
+      { terminationReason: 'NO_TOOL_CALL', continuationActive: false },
+      {
+        changedFiles: ['apps/web/src/routes/orders.tsx'],
+        lastAssistantText: 'Halaman orders sudah saya verifikasi langsung di browser desktop dan mobile.',
+        transcriptEntries: [
+          { type: 'USER_INPUT', content: 'perbarui orders' },
+          {
+            type: 'PLANNER_RESPONSE',
+            tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser' } }],
+          },
+        ],
+      },
+    )
+    assert.deepEqual(withBrowser, {})
+
+    const withBlocker = evaluateStop(
+      { terminationReason: 'NO_TOOL_CALL', continuationActive: false },
+      {
+        changedFiles: ['apps/web/src/routes/orders.tsx'],
+        lastAssistantText: 'Server lokal belum dapat diverifikasi karena environment unavailable.',
+      },
+    )
+    assert.deepEqual(withBlocker, {})
   })
 
   it('forces continuation when core architecture files changed without ADR evaluation', () => {

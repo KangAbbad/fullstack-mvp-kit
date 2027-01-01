@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 68,
+    "minFixtureCount": 69,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -526,8 +526,27 @@
       "status": "enforced",
       "enforcement": ["stop-hook"],
       "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
-      "fixtures": ["stop-ui-missing-uat-continue", "stop-ui-valid-uat-allow"],
-      "summary": "Require a 3-5 step User Acceptance Checklist when UI files under apps/web/src/ change."
+      "fixtures": [
+        "stop-ui-missing-uat-continue",
+        "stop-ui-valid-uat-allow",
+        "stop-ui-manual-uat-homework-continue"
+      ],
+      "summary": "Require agent-owned UI verification (passing test/build/lint/ui:capture or built-in browser subagent, or an honest blocker) when apps/web/src/ changes, and block assigning manual User Acceptance Checklists to the user."
+    },
+    {
+      "id": "jev-shadow-auto-analytics-tuning",
+      "sourceFile": "plugin/README.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["session-start-hook", "stop-hook", "test"],
+      "enforcedBy": [
+        "plugin/scripts/jev-shadow-analytics.mjs",
+        "plugin/hooks/check-update.mjs",
+        "plugin/hooks/stop-guard.mjs",
+        "plugin/tests/jev-shadow-analytics.test.mjs"
+      ],
+      "fixtures": [],
+      "summary": "Auto-track Jev shadow telemetry from judgment-shadow.jsonl, safely auto-raise noisy rubric thresholds (+0.05, cap 0.90, 24h cooldown) in judgment-tuning.json, and alert on calibration readiness at SessionStart."
     },
     {
       "id": "ui-no-clickable-div-no-sub14-no-antd",

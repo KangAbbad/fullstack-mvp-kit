@@ -11,6 +11,7 @@ import {
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyNoisyThresholdAutoTune } from '../scripts/jev-shadow-analytics.mjs'
 import { readSetupConfig, resolveTypesafeApiKey } from '../scripts/secret-store.mjs'
 
 const DEFAULT_MANIFEST_URL =
@@ -146,17 +147,82 @@ async function fetchLatestVersion(manifestUrl, timeoutMs) {
   return version
 }
 
+async function collectJevHealthNotice(dataDir, now) {
+  if (!dataDir) return null
+  const result = applyNoisyThresholdAutoTune({ dataDir, now })
+  const { report, adjustments } = result
+  const hasFindings =
+    adjustments.length > 0 ||
+    report.readyCount > 0 ||
+    report.noisyCount > 0 ||
+    report.highUnknownCount > 0
+  if (!hasFindings) return null
+
+  const cachePath = join(dataDir, 'jev-health-notice-cache.json')
+  const cache = readCache(cachePath)
+  const age = cache && typeof cache.shownAt === 'number' ? now - cache.shownAt : Infinity
+  if (adjustments.length === 0 && age < DEFAULT_SUCCESS_TTL_MS && age >= 0) {
+    return null
+  }
+  writeCache(cachePath, { shownAt: now })
+
+  const parts = []
+  if (adjustments.length > 0) {
+    const summary = adjustments
+      .map((a) => `${a.rubricId}: ${a.from.toFixed(2)} -> ${a.to.toFixed(2)}`)
+      .join(', ')
+    parts.push(`Auto-raised noisy Jev threshold(s) in judgment-tuning.json (${summary}).`)
+  }
+  if (report.readyCount > 0) {
+    parts.push(`${report.readyCount} rubric(s) reached >=25 valid samples and are ready for calibration.`)
+  }
+  if (report.noisyCount > 0) {
+    parts.push(`${report.noisyCount} rubric(s) exceed 40% trigger rate (likely false positives).`)
+  }
+  if (report.highUnknownCount > 0) {
+    parts.push(`${report.highUnknownCount} rubric(s) exceed 20% UNKNOWN rate.`)
+  }
+  parts.push(
+    'Do not ask the user to remember this: run `node ~/.gemini/config/plugins/fullstack-mvp-kit/scripts/jev-shadow-analytics.mjs --json` during maintenance and report concisely.',
+  )
+  return {
+    systemMessage: {
+      systemMessage: `[jev-shadow-analytics] ${parts.join(' ')}`,
+      metadata: { source: 'fullstack-mvp-kit-jev-health' },
+    },
+  }
+}
+
 async function main() {
   if (
-    process.env.FULLSTACK_MVP_NO_UPDATE_CHECK === '1' ||
     process.env.CI === 'true' ||
     process.env.CI === '1'
   ) {
     return
   }
 
+  const now = Date.now()
+  const injectedSteps = []
+
+  // Local zero-network Jev shadow analytics & upward-only noisy threshold tuning
+  // runs even on symlink installs so local dev gets automatic telemetry too.
+  if (process.env.PLUGIN_DATA && process.env.FULLSTACK_MVP_NO_JEV_AUTOTUNE !== '1') {
+    const jevNotice = await collectJevHealthNotice(process.env.PLUGIN_DATA, now)
+    if (jevNotice) injectedSteps.push(jevNotice)
+  }
+
+  if (process.env.FULLSTACK_MVP_NO_UPDATE_CHECK === '1') {
+    if (injectedSteps.length > 0) {
+      console.log(JSON.stringify({ injectSteps: injectedSteps }))
+    }
+    return
+  }
+
   const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   if (isSymlinkInstall(pluginRoot)) {
+    if (injectedSteps.length > 0) {
+      console.log(JSON.stringify({ injectSteps: injectedSteps }))
+    }
     return
   }
 
@@ -166,9 +232,15 @@ async function main() {
     installedVersion =
       typeof localManifest?.version === 'string' ? localManifest.version.trim() : ''
   } catch {
+    if (injectedSteps.length > 0) {
+      console.log(JSON.stringify({ injectSteps: injectedSteps }))
+    }
     return
   }
   if (!parseSemver(installedVersion)) {
+    if (injectedSteps.length > 0) {
+      console.log(JSON.stringify({ injectSteps: injectedSteps }))
+    }
     return
   }
 
@@ -187,7 +259,6 @@ async function main() {
 
   const cachePath = resolveCachePath()
   const cache = readCache(cachePath)
-  const now = Date.now()
 
   let latestVersion = typeof cache?.latestVersion === 'string' ? cache.latestVersion : null
   let useCache = false
@@ -216,8 +287,6 @@ async function main() {
       })
     }
   }
-
-  const injectedSteps = []
 
   if (latestVersion && compareSemver(installedVersion, latestVersion) === -1) {
     injectedSteps.push({

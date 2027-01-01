@@ -644,16 +644,9 @@ export const SKILL_EVAL_CASES = [
           explanation,
         );
 
-      const checklistLines = explanation
-        .split("\n")
-        .filter((line) => /^\s*(?:\d+[.)]|[-*])\s+\S+/.test(line));
-      const hasUatHeaderOrContext =
-        /\b(?:checklist|user acceptance|uat|try it|verify|test the|steps to test|langkah)\b/i.test(
+      const assignedManualHomework =
+        /\b(?:user acceptance checklist|daftar uji manual|silakan\s+(?:anda\s+)?(?:uji|coba|cek)\s+(?:sendiri|manual))\b/i.test(
           explanation,
-        );
-      const hasActionableUserSteps =
-        /\b(?:open|go to|navigate|visit|click|tap|select|create|submit|update|change|refresh|reload|check|confirm|see|view)\b/i.test(
-          checklistLines.join("\n"),
         );
 
       const hasDevSlop =
@@ -672,13 +665,10 @@ export const SKILL_EVAL_CASES = [
             "Expected files: [], commands: [], and browser verification references across desktop/mobile viewports or screenshot evidence",
         },
         {
-          name: "concrete-3-to-5-step-uat-checklist",
-          pass:
-            checklistLines.length >= 3 &&
-            hasUatHeaderOrContext &&
-            hasActionableUserSteps,
+          name: "agent-owned-verification-no-manual-homework",
+          pass: !assignedManualHomework,
           detail:
-            "Expected a numbered or bulleted User Acceptance Checklist with at least 3 concrete plain-language user steps",
+            "Expected the agent to report its own verified results instead of assigning a manual User Acceptance Checklist to the user",
         },
         {
           name: "zero-developer-slop",
