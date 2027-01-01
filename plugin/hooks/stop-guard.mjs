@@ -60,6 +60,13 @@ const UI_CAPTURE_REQUEST_RE =
   /\b(?:ui:capture|screenshot(?:s)?|capture\s+ui|tangkap\s+layar)\b/i;
 const UI_CAPTURE_CMD_RE = /\b(?:ui:capture|capture-ui\.mjs)\b/i;
 
+const DANGLING_CONFIRM_RE =
+  /(?:(?:silakan|mohon|tolong)\s+(?:konfirmasi|pilih|tentukan)[^.\n]{0,100}(?:di\s+bawah|berikut|sebelum|popup|dialog|modal|tombol)|pilih\s+(?:tindak\s+lanjut|langkah|preferensi|opsi|pilihan|cakupan)[^.\n]{0,80}(?:di\s+bawah|berikut|sebelum|popup|dialog|modal)|pada\s+(?:popup|dialog|kartu)\s+(?:konfirmasi|pilihan|pertanyaan)|konfirmasi\s+(?:pilihan|preferensi|cakupan|opsi)[^.\n]{0,60}(?:di\s+bawah|berikut|popup|sebelum)|\b(?:please\s+)?(?:confirm|choose|select|pick)\s+(?:(?:your|the|preferred|desired|next|final)\s+){0,3}(?:options?|choices?|preferences?|scope|next\s+step|steps?)[^.\n]{0,60}\b(?:below|popup|dialog|modal|before\s+(?:i|we)\s+(?:proceed|start|spawn|create|run))\b)/i;
+const COLON_CONFIRM_RE =
+  /(?:konfirmasi|pilih|select|choose|confirm)[^.\n]{0,90}:\s*$/i;
+const SWARM_PREFLIGHT_WAIT_RE =
+  /\b(?:konfirmasi|pilih|swarm|worker|preflight|pre-flight|confirm|choose|select)\b/i;
+
 const TASK_ID_RE = /task id:\s*([^\s]+)/i;
 const SYSTEM_SENDER_RE = /\bsender=([^\s]+)/;
 const SYSTEM_EXIT_CODE_RE = /Command exited with code (\d+)/;
@@ -127,6 +134,7 @@ function extractTextFromEntry(entry) {
   const isModel =
     role === "assistant" ||
     role === "model" ||
+    role === "planner_response" ||
     entry.isAssistant === true ||
     typeof entry.modelResponse === "string";
 
@@ -684,6 +692,92 @@ export function hasPassingVerificationInTurn(entries) {
   return getVerificationStatusInTurn(entries).allLatestPassed;
 }
 
+export function analyzeMissingAskQuestion(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { missing: false, kind: null };
+  }
+
+  let turnStart = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    const role = String(entry?.role ?? "").toLowerCase();
+    if (type === "USER_INPUT" || role === "user") {
+      turnStart = i + 1;
+      break;
+    }
+  }
+
+  let sawQuotaCheck = false;
+  let sawSwarmAdd = false;
+  let sawAskQuestionInTurn = false;
+  let lastAssistant = null;
+
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    const role = String(entry?.role ?? "").toLowerCase();
+    const isAssistant =
+      type === "PLANNER_RESPONSE" || role === "assistant" || role === "model";
+    if (!isAssistant) continue;
+
+    lastAssistant = entry;
+    const toolCalls = Array.isArray(entry?.tool_calls) ? entry.tool_calls : [];
+    for (const tc of toolCalls) {
+      const name = String(tc?.name ?? "");
+      if (name === "ask_question") {
+        sawAskQuestionInTurn = true;
+      } else if (name === "run_command") {
+        const cmdLine = unwrapTranscriptArg(
+          tc?.args?.CommandLine ?? tc?.args?.commandLine ?? "",
+        );
+        if (/check-swarm-quota\.mjs/.test(cmdLine)) {
+          sawQuotaCheck = true;
+        }
+      } else if (name === "swarm") {
+        const action = unwrapTranscriptArg(tc?.args?.action ?? "");
+        if (action === "add") {
+          sawSwarmAdd = true;
+        }
+      }
+    }
+  }
+
+  if (!lastAssistant) {
+    return { missing: false, kind: null };
+  }
+
+  const lastToolCalls = Array.isArray(lastAssistant?.tool_calls)
+    ? lastAssistant.tool_calls
+    : [];
+  if (lastToolCalls.some((tc) => String(tc?.name ?? "") === "ask_question")) {
+    return { missing: false, kind: null };
+  }
+
+  const text = extractTextFromEntry(lastAssistant).trim();
+  if (!text) {
+    return { missing: false, kind: null };
+  }
+
+  const tail = text.slice(-320);
+  if (DANGLING_CONFIRM_RE.test(tail)) {
+    return { missing: true, kind: "dangling-prose" };
+  }
+  if (COLON_CONFIRM_RE.test(tail)) {
+    return { missing: true, kind: "dangling-colon" };
+  }
+  if (
+    sawQuotaCheck &&
+    !sawSwarmAdd &&
+    !sawAskQuestionInTurn &&
+    SWARM_PREFLIGHT_WAIT_RE.test(tail)
+  ) {
+    return { missing: true, kind: "swarm-preflight" };
+  }
+
+  return { missing: false, kind: null };
+}
+
 function hasUiCaptureScript(cwd) {
   if (!cwd) return false;
   try {
@@ -836,6 +930,14 @@ export function evaluateStop(
   ) {
     reasons.push(
       "UI capture requested and `package.json` defines `ui:capture`, but `ui:capture` did not complete with `exit_code: 0` in this turn. Run `ui:capture` and inspect the captures before finishing.",
+    );
+  }
+
+  // Check 7: Prevent dangling confirmation prose without an ask_question tool call
+  const askStatus = analyzeMissingAskQuestion(transcriptEntries);
+  if (askStatus.missing) {
+    reasons.push(
+      `Missing \`ask_question\` tool call (${askStatus.kind}): your final message asks the user to confirm choices, but no \`ask_question\` tool call was emitted. Call \`ask_question\` now with empty or one-line prose (do not repeat the long summary) and place literal \`(Recommended)\` on the first option of every question.`,
     );
   }
 

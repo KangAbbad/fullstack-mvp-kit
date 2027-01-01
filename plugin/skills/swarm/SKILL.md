@@ -36,7 +36,7 @@ Always run `swarm{action:"models", all:true}`, `check-swarm-models.mjs --json --
 
 ## Pre-Flight Quota and Wave Budget Gate
 
-Before calling `swarm{action:"add"}` on multi-wave or handoff plans, inspect live quota (`check-swarm-quota.mjs --json`), live models, and `00-overview.md`. Present wave counts, weights, planned tiers, live 5h/Weekly quota %, and batching zone (`Safe` / `Caution` / `Critical` in [references/details.md](references/details.md)). Then call `ask_question` with `(Recommended)` first for Tier 1 policy and starting wave scope, and wait for the answer before spawning workers.
+Before calling `swarm{action:"add"}` on multi-wave or handoff plans, inspect live quota (`check-swarm-quota.mjs --json`), live models, and `00-overview.md`. Present a brief table (wave counts, weights, planned tiers, live 5h/Weekly quota %, and batching zone in [references/details.md](references/details.md)) and immediately emit `ask_question` in the same turn (with `(Recommended)` first for Tier 1 policy and starting wave scope; avoid long closing prose without the tool call). Wait for the answer before spawning workers.
 
 ## Inter-Wave Quota Gate
 

@@ -45,6 +45,7 @@
       "policy-md-8kb-hard-cap",
       "stop-verify-all-latest-commands",
       "stop-ui-capture-when-requested",
+      "stop-no-dangling-ask-question",
       "release-prod-complete-release-please"
     ]
   },
@@ -787,6 +788,20 @@
       "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
       "fixtures": ["stop-ui-valid-uat-allow"],
       "summary": "Require ui:capture to pass when user requests screenshot evidence and package.json defines ui:capture."
+    },
+    {
+      "id": "stop-no-dangling-ask-question",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook"],
+      "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
+      "fixtures": [
+        "stop-dangling-ask-question-continue",
+        "stop-dangling-ask-question-with-tool-allow",
+        "stop-swarm-preflight-missing-ask-continue"
+      ],
+      "summary": "Require emitting ask_question whenever the final response promises confirmation choices below/popup, ends with a confirmation colon, or finishes /swarm pre-flight after check-swarm-quota.mjs without spawning or asking."
     },
     {
       "id": "release-prod-complete-release-please",
