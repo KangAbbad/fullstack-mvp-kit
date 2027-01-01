@@ -90,8 +90,8 @@ Before changing code:
 | Lucide imports           | `import { Plus }`                               | `import { PlusIcon }`                                    |
 | Tailwind conditionals    | `className={isActive ? 'bg-blue' : 'bg-gray'}`  | Use `clsx` for conditional classes                       |
 | Hand-rolled forms        | `useState` + `safeParse` / custom `FormField`   | `@tanstack/react-form` + shadcn `Field*` (Standard Schema) |
-| Phone number input       | Bare `<Input type="tel">`                        | `PhoneInput` (`InputGroup` + `Combobox` multi-country / `InputGroupText` single) |
-| Binary data toggle       | `<Checkbox>` / custom `<button>` on-off         | shadcn Base UI `Switch` in `Field orientation="horizontal"` |
+| Phone number input       | Bare `<Input type="tel">`                        | `PhoneInput` (`InputGroup`, dial-code-only trigger `+62`, ISO in dropdown, `border-destructive` invalid, `h-10 md:h-9` mobile) |
+| Binary data toggle       | `<Checkbox>` / custom `<button>` on-off         | shadcn Base UI `Switch` in `Field orientation="horizontal"` (invalid+checked uses `destructive` track) |
 
 ## References
 

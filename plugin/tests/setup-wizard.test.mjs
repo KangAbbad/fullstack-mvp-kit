@@ -349,11 +349,35 @@ describe('mcp/setup-server.mjs JSON-RPC protocol', () => {
         passExisting,
       )
 
-      // 5. JSONL never contains raw secret
+      // 5. JSONL never contains raw secret and logs numeric probability score (not null)
       const logContent = readFileSync(join(dir, 'judgment-shadow.jsonl'), 'utf8')
       assert.doesNotMatch(logContent, new RegExp(secretVal))
       const parsedLines = logContent.trim().split('\n').map((l) => JSON.parse(l))
       assert.ok(parsedLines.length >= 3)
+      const scoredFailLines = parsedLines.filter((l) => l.status === 'FAIL')
+      assert.ok(scoredFailLines.length >= 2)
+      for (const entry of scoredFailLines) {
+        assert.equal(typeof entry.score, 'number')
+        assert.ok(entry.score === 0.95 || entry.score === 0.98, `unexpected score: ${entry.score}`)
+      }
+
+      // 6. Runs rubrics concurrently under shared budgetMs deadline (< 8s stop-guard timeout)
+      const startedAt = Date.now()
+      const timedOut = await runJevStopShadow({
+        dataDir: dir,
+        env: {},
+        changedFiles: ['plugin/hooks/stop-guard.mjs'],
+        lastAssistantText: 'Done.',
+        timeoutMs: 2500,
+        budgetMs: 80,
+        fetchImpl: (_url, { signal }) =>
+          new Promise((_res, rej) => {
+            signal.addEventListener('abort', () => rej(signal.reason))
+          }),
+      })
+      const elapsedMs = Date.now() - startedAt
+      assert.ok(elapsedMs < 500, `expected concurrent budget cap, took ${elapsedMs}ms`)
+      assert.ok(timedOut.records.every((r) => r.status === 'UNKNOWN'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

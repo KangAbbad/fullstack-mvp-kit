@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import {
   applyJudgmentEscalation,
@@ -141,5 +145,22 @@ describe("evaluateRubricWithJev", () => {
     assert.ok(!body.state.includes(secret) && !body.state.includes("topsecret99"));
     assert.match(body.state, /\[REDACTED\]/);
     assert.deepEqual(body.questions, { r1: { type: "noul", instructions: "Is it bad?" } });
+  });
+
+  it("runs CLI main() when invoked through a symlink path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fmk-jev-sym-"));
+    try {
+      const target = resolve(import.meta.dirname, "../scripts/eval-judgment.mjs");
+      const link = join(dir, "eval-judgment.mjs");
+      symlinkSync(target, link);
+      const out = execFileSync(process.execPath, [link, "--offline", "--json"], {
+        encoding: "utf8",
+      });
+      const parsed = JSON.parse(out);
+      assert.equal(parsed.summary.offline, true);
+      assert.ok(Array.isArray(parsed.results));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
