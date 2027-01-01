@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.7-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.6-beta.2...v0.2.7-beta.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **release:** enforce end-to-end prod release completion in stop-guard ([#353](https://github.com/KangAbbad/fullstack-mvp-kit/issues/353)) ([c30cedb](https://github.com/KangAbbad/fullstack-mvp-kit/commit/c30cedbc9ffa6de386c20567068afe43ced6f0d4)), refs [#352](https://github.com/KangAbbad/fullstack-mvp-kit/issues/352)
+
 ## [0.2.6-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.5-beta.2...v0.2.6-beta.2) (2027-01-01)
 
 
