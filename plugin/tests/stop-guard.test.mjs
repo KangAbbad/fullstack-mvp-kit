@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { analyzeStagingPrTurn, evaluateStop, getChangedFiles } from '../hooks/stop-guard.mjs'
+import {
+  analyzeProdReleaseTurn,
+  analyzeStagingPrTurn,
+  evaluateStop,
+  getChangedFiles,
+} from '../hooks/stop-guard.mjs'
 
 describe('hooks/stop-guard.mjs', () => {
   it('forces continuation when apps/web/src/ changed without a 3-step UAT checklist', () => {
@@ -399,5 +404,219 @@ describe('hooks/stop-guard.mjs', () => {
       { changedFiles: [], currentBranch: 'feat/x', transcriptEntries: optOutEntries },
     )
     assert.deepEqual(optOutRes, {})
+  })
+
+  it('blocks stopping when a prod release leaves a green release-please or sync PR open, including transient UNKNOWN', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: 'rilis ke prod' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr create --base main --head staging --title release"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content: 'https://github.com/KangAbbad/fullstack-mvp-kit/pull/349',
+      },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr merge 349 --repo KangAbbad/fullstack-mvp-kit --merge"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content: 'Merged pull request KangAbbad/fullstack-mvp-kit#349',
+      },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: {
+              CommandLine:
+                '"gh pr view 343 --repo KangAbbad/fullstack-mvp-kit --json number,title,headRefName,state,mergeStateStatus"',
+            },
+          },
+          {
+            name: 'run_command',
+            args: {
+              CommandLine: '"gh pr list --repo KangAbbad/fullstack-mvp-kit --state open"',
+            },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content:
+          '{"number":343,"title":"chore(main): release 0.2.6-beta.2","headRefName":"release-please--branches--main","state":"OPEN","mergeStateStatus":"UNKNOWN"}',
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content: '#355  chore: sync main into staging  chore/sync-main-to-staging  OPEN',
+      },
+    ]
+
+    const analysis = analyzeProdReleaseTurn(entries, 'rilis ke prod')
+    assert.equal(analysis.promotedMain, true)
+    assert.deepEqual(analysis.unmergedBotPrs, [
+      { pr: '343', kind: 'release-please' },
+      { pr: '355', kind: 'sync-main-to-staging' },
+    ])
+
+    const stopRes = evaluateStop(
+      {
+        terminationReason: 'NO_TOOL_CALL',
+        continuationActive: false,
+        fullyIdle: true,
+        lastUserInput: 'rilis ke prod',
+      },
+      { changedFiles: [], currentBranch: 'staging', transcriptEntries: entries },
+    )
+    assert.equal(stopRes.decision, 'continue')
+    assert.match(stopRes.reason, /#343 \(release-please\)/)
+    assert.match(stopRes.reason, /#355 \(sync-main-to-staging\)/)
+    assert.match(stopRes.reason, /UNKNOWN/)
+  })
+
+  it('allows stopping after prod release bot PR is merged, conflicted, failed CI, or opted out', () => {
+    const mergedEntries = [
+      { type: 'USER_INPUT', content: 'rilis ke prod' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: {
+              CommandLine:
+                '"gh pr view 343 --repo KangAbbad/fullstack-mvp-kit --json number,title,headRefName,state,mergeStateStatus"',
+            },
+          },
+          {
+            name: 'run_command',
+            args: {
+              CommandLine: '"gh pr merge 343 --repo KangAbbad/fullstack-mvp-kit --squash"',
+            },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content:
+          '{"number":343,"title":"chore(main): release 0.2.6-beta.2","headRefName":"release-please--branches--main","state":"OPEN","mergeStateStatus":"CLEAN"}',
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content: 'Squashed and merged pull request KangAbbad/fullstack-mvp-kit#343',
+      },
+    ]
+    assert.deepEqual(
+      evaluateStop(
+        {
+          terminationReason: 'NO_TOOL_CALL',
+          continuationActive: false,
+          fullyIdle: true,
+          lastUserInput: 'rilis ke prod',
+        },
+        { changedFiles: [], currentBranch: 'staging', transcriptEntries: mergedEntries },
+      ),
+      {},
+    )
+
+    const dirtyEntries = [
+      { type: 'USER_INPUT', content: 'rilis ke prod' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr view 343 --json number,title,state,mergeStateStatus"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content:
+          '{"number":343,"title":"chore(main): release 0.2.6-beta.2","state":"OPEN","mergeStateStatus":"DIRTY"}',
+      },
+    ]
+    assert.deepEqual(analyzeProdReleaseTurn(dirtyEntries, 'rilis ke prod').unmergedBotPrs, [])
+
+    const failedCiEntries = [
+      { type: 'USER_INPUT', content: 'rilis ke prod' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: {
+              CommandLine:
+                '"gh pr view 343 --json number,title,state,statusCheckRollup"',
+            },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content:
+          '{"number":343,"title":"chore(main): release 0.2.6-beta.2","state":"OPEN","statusCheckRollup":[{"name":"CI","conclusion":"FAILURE"}]}',
+      },
+    ]
+    assert.deepEqual(analyzeProdReleaseTurn(failedCiEntries, 'rilis ke prod').unmergedBotPrs, [])
+
+    const optOutEntries = [
+      { type: 'USER_INPUT', content: 'rilis ke prod tapi jangan merge release PR dulu' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'run_command',
+            args: { CommandLine: '"gh pr view 343 --json number,title,state,mergeStateStatus"' },
+          },
+        ],
+      },
+      {
+        type: 'GENERIC',
+        status: 'DONE',
+        exit_code: 0,
+        content:
+          '{"number":343,"title":"chore(main): release 0.2.6-beta.2","state":"OPEN","mergeStateStatus":"CLEAN"}',
+      },
+    ]
+    assert.deepEqual(
+      evaluateStop(
+        {
+          terminationReason: 'NO_TOOL_CALL',
+          continuationActive: false,
+          fullyIdle: true,
+          lastUserInput: 'rilis ke prod tapi jangan merge release PR dulu',
+        },
+        { changedFiles: [], currentBranch: 'staging', transcriptEntries: optOutEntries },
+      ),
+      {},
+    )
   })
 })

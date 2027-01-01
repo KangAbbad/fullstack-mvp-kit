@@ -44,7 +44,8 @@
       "delegation-no-poll-loops-or-timers",
       "policy-md-8kb-hard-cap",
       "stop-verify-all-latest-commands",
-      "stop-ui-capture-when-requested"
+      "stop-ui-capture-when-requested",
+      "release-prod-complete-release-please"
     ]
   },
   "coveredRulePatterns": [
@@ -756,6 +757,22 @@
       "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
       "fixtures": ["stop-ui-valid-uat-allow"],
       "summary": "Require ui:capture to pass when user requests screenshot evidence and package.json defines ui:capture."
+    },
+    {
+      "id": "release-prod-complete-release-please",
+      "sourceFile": "plugin/rules/AGENTS.md",
+      "kind": "invariant",
+      "status": "enforced",
+      "enforcement": ["stop-hook", "judgment-shadow"],
+      "enforcedBy": [
+        "plugin/hooks/stop-guard.mjs",
+        "plugin/policy/judgment-rubrics.json"
+      ],
+      "fixtures": [
+        "stop-release-open-bot-pr-continue",
+        "stop-release-bot-pr-merged-allow"
+      ],
+      "summary": "Complete production releases end-to-end by re-checking transient UNKNOWN mergeStateStatus, merging green release-please and sync-main-to-staging PRs, and verifying the published release tag."
     },
     {
       "id": "skill-domain-design-guidance",
