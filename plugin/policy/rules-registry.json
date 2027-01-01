@@ -111,6 +111,10 @@
       "ruleId": "ui-motion-gate"
     },
     {
+      "pattern": "Forms and validation",
+      "ruleId": "ui-tanstack-form-standard"
+    },
+    {
       "pattern": "Every phone/mobile number input MUST",
       "ruleId": "ui-phone-input-country-prefix"
     },
@@ -474,7 +478,7 @@
         "plugin/tests/browser-auth-guard.test.mjs"
       ],
       "fixtures": [],
-      "summary": "Forbid external browsers/automation and require autonomous env audit or user prompt before protected built-in browser flows."
+      "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
     },
     {
       "id": "swarm-explicit-model-tier-routing",
@@ -718,7 +722,18 @@
       "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
       "fixtures": [],
       "waiverReason": "Whether a label+value pair fits comfortably side-by-side versus needing vertical stacking, and whether a dialog already offers footer dismiss controls making a top-right X redundant, depend on container width and content intent.",
-      "summary": "Stack label above value in narrow cards/dialogs/mobile instead of cramped side-by-side wrapping, and omit top-right close X on footer-driven dialogs."
+      "summary": "Stack label above value in narrow cards/dialogs/mobile instead of cramped side-by-side wrapping, and omit top-right close X on footer-driven dialogs and FormDrawers."
+    },
+    {
+      "id": "ui-tanstack-form-standard",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether a component represents a form needing @tanstack/react-form + shadcn/ui Field* primitives versus a simple inline filter/search control depends on UI intent and requires judgment review.",
+      "summary": "Build forms with @tanstack/react-form (Standard Schema zod/v4-mini) and official shadcn/ui Field* primitives instead of hand-rolled useState + safeParse or custom FormField wrappers."
     },
     {
       "id": "secrets-no-plaintext-write",

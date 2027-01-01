@@ -958,6 +958,7 @@ export async function runJevStopShadow({
   lastAssistantText = "",
   fetchImpl,
   timeoutMs = 2500,
+  budgetMs = 3500,
 } = {}) {
   const cleanDir = typeof dataDir === "string" ? dataDir.trim() : "";
   if (!cleanDir || !Array.isArray(changedFiles) || changedFiles.length === 0) {
@@ -991,37 +992,68 @@ export async function runJevStopShadow({
   });
 
   const ts = new Date().toISOString();
+  const perCallTimeoutMs = Math.max(1, Math.min(timeoutMs, budgetMs));
+  let budgetTimer;
+  const budgetExpired = new Promise((resolveExpired) => {
+    budgetTimer = setTimeout(() => resolveExpired("budget_exceeded"), budgetMs);
+  });
+
+  let verdicts;
+  try {
+    verdicts = await Promise.all(
+      rubrics.map(async (rubric) => {
+        if (!keyInfo.apiKey) {
+          return {
+            status: "UNKNOWN",
+            probability: null,
+            model: null,
+            latencyMs: 0,
+            reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
+          };
+        }
+        const call = evaluateRubricWithJev({
+          rubric,
+          state: statePayload,
+          apiKey: keyInfo.apiKey,
+          endpoint: rubricsCfg.endpoint,
+          model: rubricsCfg.defaultModel,
+          fetchImpl,
+          timeoutMs: perCallTimeoutMs,
+        }).catch((err) => ({
+          status: "UNKNOWN",
+          probability: null,
+          model: null,
+          latencyMs: 0,
+          reason: `evaluator error: ${err?.name ?? "Error"}`,
+        }));
+        const winner = await Promise.race([call, budgetExpired]);
+        if (winner === "budget_exceeded") {
+          return {
+            status: "UNKNOWN",
+            probability: null,
+            model: null,
+            latencyMs: budgetMs,
+            reason: `shadow budget exceeded (${budgetMs}ms)`,
+          };
+        }
+        return winner;
+      }),
+    );
+  } finally {
+    clearTimeout(budgetTimer);
+  }
+
   const records = [];
   const failedRubrics = [];
-
-  for (const rubric of rubrics) {
-    let verdict;
-    if (!keyInfo.apiKey) {
-      verdict = {
-        status: "UNKNOWN",
-        score: null,
-        model: null,
-        latencyMs: 0,
-        reason: "Missing TYPESAFE_API_KEY in plugin storage or environment.",
-      };
-    } else {
-      verdict = await evaluateRubricWithJev({
-        rubric,
-        state: statePayload,
-        apiKey: keyInfo.apiKey,
-        endpoint: rubricsCfg.endpoint,
-        model: rubricsCfg.defaultModel,
-        fetchImpl,
-        timeoutMs,
-      });
-    }
-
+  for (let i = 0; i < rubrics.length; i += 1) {
+    const rubric = rubrics[i];
+    const verdict = verdicts[i] ?? {};
     const record = {
       ts,
       rubricId: rubric.id,
       ruleId: rubric.ruleId,
       status: verdict.status ?? "UNKNOWN",
-      score: verdict.score ?? null,
+      score: verdict.probability ?? verdict.score ?? null,
       threshold: rubric.threshold ?? null,
       model: verdict.model ?? null,
       latencyMs: verdict.latencyMs ?? 0,
