@@ -110,6 +110,10 @@
       "ruleId": "ui-motion-gate"
     },
     {
+      "pattern": "Every phone/mobile number input MUST",
+      "ruleId": "ui-phone-input-country-prefix"
+    },
+    {
       "pattern": "No decorative sparkle icons",
       "ruleId": "ui-no-sparkle-icon"
     },
@@ -677,6 +681,17 @@
       "fixtures": [],
       "waiverReason": "Whether an overlay is a form/detail panel (requiring responsive Base UI FormDrawer/NestedFormDrawer) versus an alert/confirmation dialog (Dialog with role=\"alertdialog\") depends on UI intent and requires judgment review.",
       "summary": "Use responsive Base UI drawers (FormDrawer, NestedFormDrawer) for forms and detail panels, reserving Dialog for alert/confirmation dialogs."
+    },
+    {
+      "id": "ui-phone-input-country-prefix",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether an input collects a phone number, and whether the app targets one country (InputGroupText prefix) or several (searchable Combobox prefix), depends on product intent and requires judgment review.",
+      "summary": "Phone number inputs use InputGroup with a country dial-code prefix: searchable Combobox for multi-country apps, InputGroupText for single-country apps."
     },
     {
       "id": "secrets-no-plaintext-write",
