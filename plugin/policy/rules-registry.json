@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 69,
+    "minFixtureCount": 73,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -482,7 +482,11 @@
         "browser-devtools-tier-b-force-ask",
         "browser-external-binary-deny",
         "browser-app-local-env-audit-deny",
-        "browser-devtools-tier-a-allow"
+        "browser-devtools-tier-a-allow",
+        "browser-app-local-js-chain-not-external",
+        "browser-external-userinfo-url-deny",
+        "browser-no-auth-prompt-external-injection-deny",
+        "browser-public-docs-js-chain-allow"
       ],
       "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
     },

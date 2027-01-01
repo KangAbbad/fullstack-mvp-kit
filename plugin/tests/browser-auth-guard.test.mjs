@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   classifyBrowserRequest,
   detectExternalBrowserToolCall,
+  extractHosts,
   getStateFilePath,
   handlePreInvocation,
   handlePreToolUse,
@@ -90,6 +91,94 @@ describe("browser-auth-guard", () => {
     it("ignores code filenames when detecting external hosts", () => {
       const result = classifyBrowserRequest(
         "/browser uji login di fitur auth.ts dan dashboard.tsx",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+      assert.deepEqual(result.externalHosts, []);
+    });
+
+    it("ignores JS/DOM member chains, emails, extended file names, and ambiguous code tokens", () => {
+      const hosts = extractHosts(
+        [
+          "Check http://localhost:3760/deliveries after toggling dark mode",
+          "with document.documentElement.classList.add('dark')",
+          "and document.documentElement.classList.add",
+          "plus window.localStorage.getItem, e.target.value, req.headers.authorization",
+          "import.meta.url, console.error, Math.max, JSON.parse, Object.keys",
+          "user.id, row.id, order.id, item.id, session.id, form.save, button.open, dialog.show",
+          "sign.in, log.in, fade.in, common.actions.save, backup.tar.gz, report.pdf, schema.prisma",
+          "login email test@mycorp.com and invalid ipv4 999.999.999.999 or version 1.2.3.4-beta",
+        ].join(" "),
+      );
+      assert.deepEqual(hosts, ["localhost"]);
+    });
+
+    it("parses explicit http/https/ws/wss URLs with userinfo, IPv6, ports, and trailing punctuation", () => {
+      const hosts = extractHosts(
+        [
+          "https://user:pass@localhost:3000/dashboard,",
+          "https://github.com/settings/tokens.",
+          "http://[::1]:5173/admin;",
+          "wss://api.myproject.id/ws)",
+          "https://my-app.workers.dev/health!",
+        ].join(" "),
+      );
+      assert.deepEqual(
+        hosts.sort(),
+        ["api.myproject.id", "github.com", "localhost", "my-app.workers.dev", "::1"].sort(),
+      );
+    });
+
+    it("still extracts high-confidence bare domains, managed suffixes, and bare domains with paths or ports", () => {
+      const hosts = extractHosts(
+        "Visit supabase.com, docs.google.com, my-app.workers.dev, demo.vercel.app, site.co.id, linear.app/inbox, fly.dev:8080, 192.168.1.10",
+      );
+      assert.deepEqual(
+        hosts.sort(),
+        [
+          "192.168.1.10",
+          "demo.vercel.app",
+          "docs.google.com",
+          "fly.dev",
+          "linear.app",
+          "my-app.workers.dev",
+          "site.co.id",
+          "supabase.com",
+        ].sort(),
+      );
+    });
+
+    it("does not misclassify localhost QA prompt containing JS DOM chain or test email as external_platform", () => {
+      const result = classifyBrowserRequest(
+        "/browser cek dark mode di http://localhost:3760 pakai document.documentElement.classList.add('dark') dan login dengan test@company.com",
+        { workspaceHosts: [] },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+      assert.deepEqual(result.externalHosts, []);
+    });
+
+    it("collects slash-less multi-label workspace host from wrangler.jsonc without JS noise", () => {
+      writeFileSync(
+        join(tempDir, "wrangler.jsonc"),
+        JSON.stringify({
+          routes: [{ pattern: "app.myproject.id", custom_domain: true }],
+          note: "window.location.href document.documentElement.classList.add",
+        }),
+        "utf8",
+      );
+      const result = classifyBrowserRequest(
+        "/browser masuk ke https://app.myproject.id/dashboard",
+        { cwd: tempDir },
+      );
+      assert.equal(result.classification, "app_local");
+      assert.equal(result.needsAuth, true);
+    });
+
+    it("treats https://user:pass@localhost:3000 as app_local and not external_platform", () => {
+      const result = classifyBrowserRequest(
+        "/browser login ke https://user:pass@localhost:3000/admin",
         { workspaceHosts: [] },
       );
       assert.equal(result.classification, "app_local");
@@ -600,6 +689,126 @@ describe("browser-auth-guard", () => {
       });
       assert.equal(denied.decision, "deny");
       assert.match(denied.reason, /Autonomously search the repository first/i);
+    });
+
+    it("does not poison turn state when a denied Prompt targets an external host before retrying localhost", () => {
+      const lastUserInput = "Cek tampilan web lokal";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-no-poison",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      // Call 1 targets a real external auth host -> denied, must NOT persist into state.
+      const deniedExt = handlePreToolUse({
+        conversationId: "conv-no-poison",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open https://github.com/settings/tokens and log in",
+          },
+        },
+      });
+      assert.equal(deniedExt.decision, "deny");
+      assert.match(deniedExt.reason, /external platform \(github\.com\)/i);
+
+      // Call 2 targets localhost after repo env audit -> must NOT stay stuck on github.com.
+      handlePreToolUse({
+        conversationId: "conv-no-poison",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: { name: "read_file", args: { Path: "/repo/.env.local" } },
+      });
+      const allowedLocal = handlePreToolUse({
+        conversationId: "conv-no-poison",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt:
+              "Open http://localhost:3760 and toggle document.documentElement.classList.add('dark')",
+          },
+        },
+      });
+      assert.equal(allowedLocal.decision, "allow");
+    });
+
+    it("keeps lastUserInput external_platform locked even if retry drops the URL", () => {
+      const lastUserInput = "/browser login ke https://github.com/settings/tokens";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-lock-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-lock-ext",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Prompt: "Open settings and create a token" },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /external platform \(github\.com\)/i);
+    });
+
+    it("blocks external auth host introduced in Prompt even when lastUserInput was no_auth_signal", () => {
+      const lastUserInput = "/browser baca docs di https://developer.mozilla.org";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-no-auth-bypass",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const denied = handlePreToolUse({
+        conversationId: "conv-no-auth-bypass",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt: "Open https://github.com/settings/tokens and sign in",
+          },
+        },
+      });
+      assert.equal(denied.decision, "deny");
+      assert.match(denied.reason, /external platform \(github\.com\)/i);
+    });
+
+    it("allows same public docs host under no_auth_signal even when Prompt mentions settings", () => {
+      const lastUserInput = "/browser baca docs di https://developer.mozilla.org";
+      handlePreInvocation({
+        invocationNum: 0,
+        conversationId: "conv-no-auth-same-host",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+      });
+
+      const allowed = handlePreToolUse({
+        conversationId: "conv-no-auth-same-host",
+        artifactDirectoryPath: tempDir,
+        lastUserInput,
+        toolCall: {
+          name: "invoke_subagent",
+          args: {
+            TypeName: "browser",
+            Prompt:
+              "Open https://developer.mozilla.org/en-US/docs/Web/API and read the settings notes",
+          },
+        },
+      });
+      assert.equal(allowed.decision, "allow");
     });
 
     it("works end-to-end over CLI stdin/stdout JSON contract", () => {
