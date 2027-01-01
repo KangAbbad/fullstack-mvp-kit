@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.8-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.7-beta.2...v0.2.8-beta.2) (2027-01-01)
+
+
+### Miscellaneous Chores
+
+* **release:** trigger 0.2.8-beta.2 for Switch standard ([ef7932f](https://github.com/KangAbbad/fullstack-mvp-kit/commit/ef7932ffa054f31f0bc5258835595bbb6d3b4bc7)), refs [#359](https://github.com/KangAbbad/fullstack-mvp-kit/issues/359)
+
 ## [0.2.7-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.6-beta.2...v0.2.7-beta.2) (2027-01-01)
 
 
