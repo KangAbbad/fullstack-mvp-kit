@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.9-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.8-beta.2...v0.2.9-beta.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **stop-guard:** catch dangling confirmation prose without ask_question ([#366](https://github.com/KangAbbad/fullstack-mvp-kit/issues/366)) ([ae6f731](https://github.com/KangAbbad/fullstack-mvp-kit/commit/ae6f73170aa10ad29528a0fe131e854643d59eb9)), refs [#365](https://github.com/KangAbbad/fullstack-mvp-kit/issues/365)
+
 ## [0.2.8-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.7-beta.2...v0.2.8-beta.2) (2027-01-01)
 
 
