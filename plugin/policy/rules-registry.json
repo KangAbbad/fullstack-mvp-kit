@@ -667,6 +667,17 @@
       "summary": "Block custom animation library imports (framer-motion, gsap, motion/react) in apps/web/src/ without explicit opt-in."
     },
     {
+      "id": "ui-form-drawer-standard",
+      "sourceFile": "plugin/skills/ui-ux-standards/SKILL.md",
+      "kind": "judgment",
+      "status": "enforced",
+      "enforcement": ["advisory-only"],
+      "enforcedBy": ["plugin/policy/judgment-rubrics.json"],
+      "fixtures": [],
+      "waiverReason": "Whether an overlay is a form/detail panel (requiring responsive Base UI FormDrawer/NestedFormDrawer) versus an alert/confirmation dialog (Dialog with role=\"alertdialog\") depends on UI intent and requires judgment review.",
+      "summary": "Use responsive Base UI drawers (FormDrawer, NestedFormDrawer) for forms and detail panels, reserving Dialog for alert/confirmation dialogs."
+    },
+    {
       "id": "secrets-no-plaintext-write",
       "sourceFile": "plugin/rules/AGENTS.md",
       "kind": "invariant",
