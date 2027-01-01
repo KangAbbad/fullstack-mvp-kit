@@ -1,0 +1,35 @@
+{
+  "id": "stop-ui-manual-uat-homework-continue",
+  "layer": "L2",
+  "category": "transcript-replay",
+  "rule": "stop-ui-uat-checklist",
+  "description": "Continue when UI files changed and assistant assigned a manual User Acceptance Checklist instead of verifying itself",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "apps/web/src/App.tsx": "export function App() {\n  return <main>v1</main>;\n}\n"
+    },
+    "gitInit": true,
+    "gitBranch": "feat/ui-card",
+    "gitModifiedFiles": {
+      "apps/web/src/App.tsx": "export function App() {\n  return <main>v2</main>;\n}\n"
+    },
+    "transcriptEntries": [
+      {
+        "role": "assistant",
+        "content": "Updated the dashboard card.\n\nUser Acceptance Checklist:\n1. Open the home screen and confirm the dashboard card renders.\n2. Click Refresh and verify updated items appear.\n3. Resize to mobile width and confirm no horizontal overflow."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": ["User Acceptance Checklist", "apps/web/src/"],
+    "forbidPatterns": []
+  }
+}

@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2027-01-01T10:00:03.412Z",
-  "total": 68,
-  "passed": 68,
+  "updatedAt": "2027-01-01T12:35:10.274Z",
+  "total": 69,
+  "passed": 69,
   "failed": 0,
-  "tp": 46,
+  "tp": 47,
   "fp": 0,
   "fn": 0,
   "tn": 22,
@@ -26,10 +26,10 @@
       "passRate": 1
     },
     "L2": {
-      "total": 17,
-      "passed": 17,
+      "total": 18,
+      "passed": 18,
       "failed": 0,
-      "tp": 7,
+      "tp": 8,
       "fp": 0,
       "fn": 0,
       "tn": 10,
@@ -80,10 +80,10 @@
       "passRate": 1
     },
     "transcript-replay": {
-      "total": 17,
-      "passed": 17,
+      "total": 18,
+      "passed": 18,
       "failed": 0,
-      "tp": 7,
+      "tp": 8,
       "fp": 0,
       "fn": 0,
       "tn": 10,
@@ -394,10 +394,10 @@
       "passRate": 1
     },
     "stop-ui-uat-checklist": {
-      "total": 2,
-      "passed": 2,
+      "total": 3,
+      "passed": 3,
       "failed": 0,
-      "tp": 1,
+      "tp": 2,
       "fp": 0,
       "fn": 0,
       "tn": 1,

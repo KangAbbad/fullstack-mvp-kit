@@ -3,7 +3,7 @@
   "layer": "L2",
   "category": "transcript-replay",
   "rule": "stop-ui-uat-checklist",
-  "description": "Allow stop when UI files changed and assistant provided a valid 3-step User Acceptance Checklist",
+  "description": "Allow stop when UI files changed and the agent ran verification tests with exit_code 0 instead of assigning manual homework",
   "hook": "stop-guard",
   "viaSymlink": false,
   "setup": {
@@ -18,8 +18,23 @@
     },
     "transcriptEntries": [
       {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": { "CommandLine": "\"bun run test\"" }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": "Tests passed."
+      },
+      {
         "role": "assistant",
-        "content": "Updated the dashboard card.\n\nUser Acceptance Checklist:\n1. Open the home screen and confirm the dashboard card renders.\n2. Click Refresh and verify updated items appear.\n3. Resize to mobile width and confirm no horizontal overflow."
+        "content": "Updated the dashboard card and verified with `bun run test` (exit 0)."
       }
     ]
   },

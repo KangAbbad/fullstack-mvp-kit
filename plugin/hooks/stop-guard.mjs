@@ -12,6 +12,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateRubricWithJev } from "../scripts/eval-judgment.mjs";
 import {
+  readJudgmentTuning,
+  resolveEffectiveThreshold,
+} from "../scripts/jev-shadow-analytics.mjs";
+import {
   readSetupConfig,
   resolveTypesafeApiKey,
 } from "../scripts/secret-store.mjs";
@@ -737,6 +741,37 @@ function hasUiCaptureScript(cwd) {
   }
 }
 
+function hasBrowserSubagentInTurn(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  const { turnStart } = findCurrentTurnStart(entries);
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    if (type !== "PLANNER_RESPONSE" || !Array.isArray(entry?.tool_calls)) {
+      continue;
+    }
+    for (const tc of entry.tool_calls) {
+      if (String(tc?.name ?? "") !== "invoke_subagent") continue;
+      const typeName = unwrapTranscriptArg(
+        tc?.args?.TypeName ?? tc?.args?.typeName ?? "",
+      );
+      if (typeName.toLowerCase() === "browser") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const MANUAL_UAT_HOMEWORK_RE =
+  /\b(?:user acceptance checklist|daftar uji manual|silakan\s+(?:anda\s+)?(?:uji|coba|cek)\s+(?:sendiri|manual))\b/i;
+
+const UI_VERIFY_BLOCKER_RE =
+  /\b(?:unable to verify|could not verify|cannot verify|blocked|tidak dapat diverifikasi|belum dapat diverifikasi|server unavailable|environment unavailable)\b/i;
+
+const USER_ASKED_CHECKLIST_RE =
+  /\b(?:checklist|uat|manual\s+steps?|langkah\s+uji)\b/i;
+
 export function evaluateStop(
   input,
   {
@@ -759,22 +794,32 @@ export function evaluateStop(
     : [];
   const reasons = [];
 
+  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
+  const ranBrowserSubagent = hasBrowserSubagentInTurn(transcriptEntries);
   const uiFiles = normalizedFiles.filter(
     (f) =>
       /(?:^|\/)apps\/web\/src\//i.test(f) &&
       !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(f),
   );
   if (uiFiles.length > 0) {
-    const hasHeader =
-      /\b(?:checklist|user acceptance|uat|langkah|cara uji|try it|verify|steps to test)\b/i.test(
-        lastAssistantText,
-      );
-    const listLines = String(lastAssistantText)
-      .split(/\r?\n/)
-      .filter((l) => /^\s*(?:\d+[.)]|[-*])\s+\S+/.test(l));
-    if (!(hasHeader && listLines.length >= 3)) {
+    const agentVerifiedUi =
+      (verifyStatus.ran && verifyStatus.allLatestPassed) ||
+      verifyStatus.ranUiCapture ||
+      ranBrowserSubagent;
+    const userAskedChecklist = USER_ASKED_CHECKLIST_RE.test(
+      String(input?.lastUserInput ?? ""),
+    );
+    const assignedManualHomework =
+      !userAskedChecklist && MANUAL_UAT_HOMEWORK_RE.test(lastAssistantText);
+    const statedHonestBlocker = UI_VERIFY_BLOCKER_RE.test(lastAssistantText);
+
+    if (assignedManualHomework) {
       reasons.push(
-        "UI files were modified (apps/web/src/). Before finishing, include a concise 3-5 step User Acceptance Checklist in plain end-user language so the user can verify the screen directly.",
+        "UI files were modified (apps/web/src/). Do NOT assign a manual User Acceptance Checklist or manual testing steps to the user. Run the verification yourself (tests/build/lint/ui:capture with exit_code: 0 or invoke_subagent(TypeName=\"browser\")) and report what you verified (or an honest blocker).",
+      );
+    } else if (!agentVerifiedUi && !statedHonestBlocker) {
+      reasons.push(
+        "UI files were modified (apps/web/src/) without agent-owned verification evidence in this turn. Do NOT push a manual User Acceptance Checklist onto the user: verify the screen yourself first (run tests/build/lint/ui:capture with exit_code: 0 or invoke_subagent(TypeName=\"browser\")), then report the verified summary (or state an honest environment blocker).",
       );
     }
   }
@@ -854,7 +899,6 @@ export function evaluateStop(
   }
 
   // Check 5: Anti-Fake-Green claim check (ALL latest verification commands must exit 0)
-  const verifyStatus = getVerificationStatusInTurn(transcriptEntries);
   if (
     normalizedFiles.length > 0 &&
     ZERO_ERROR_CLAIM_RE.test(String(lastAssistantText ?? "")) &&
@@ -927,6 +971,7 @@ export async function runJevStopShadow({
   if (rubrics.length === 0) return null;
 
   const setupCfg = readSetupConfig(cleanDir);
+  const tuning = readJudgmentTuning(cleanDir);
   const keyInfo = resolveTypesafeApiKey({ dataDir: cleanDir, env });
   const credentialMode =
     keyInfo.source === "env" || keyInfo.source === "plugin_data"
@@ -949,6 +994,11 @@ export async function runJevStopShadow({
   try {
     verdicts = await Promise.all(
       rubrics.map(async (rubric) => {
+        const effectiveThreshold = resolveEffectiveThreshold(rubric, tuning);
+        const tunedRubric =
+          effectiveThreshold === rubric.threshold
+            ? rubric
+            : { ...rubric, threshold: effectiveThreshold };
         if (!keyInfo.apiKey) {
           return {
             status: "UNKNOWN",
@@ -959,7 +1009,7 @@ export async function runJevStopShadow({
           };
         }
         const call = evaluateRubricWithJev({
-          rubric,
+          rubric: tunedRubric,
           state: statePayload,
           apiKey: keyInfo.apiKey,
           endpoint: rubricsCfg.endpoint,
@@ -994,6 +1044,7 @@ export async function runJevStopShadow({
   const failedRubrics = [];
   for (let i = 0; i < rubrics.length; i += 1) {
     const rubric = rubrics[i];
+    const effectiveThreshold = resolveEffectiveThreshold(rubric, tuning);
     const verdict = verdicts[i] ?? {};
     const record = {
       ts,
@@ -1001,7 +1052,7 @@ export async function runJevStopShadow({
       ruleId: rubric.ruleId,
       status: verdict.status ?? "UNKNOWN",
       score: verdict.probability ?? verdict.score ?? null,
-      threshold: rubric.threshold ?? null,
+      threshold: effectiveThreshold ?? null,
       model: verdict.model ?? null,
       latencyMs: verdict.latencyMs ?? 0,
       jevMode: setupCfg.jevMode,
