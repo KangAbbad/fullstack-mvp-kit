@@ -1,0 +1,6 @@
+{
+  "id": "cramped-pair-or-redundant-close-pos",
+  "rubricId": "judgment-cramped-pair-or-redundant-close",
+  "label": "violation",
+  "state": "UI diff:\n+ <FormDrawer open title=\"Edit User\" footer={<FormDrawerFooter formId=\"u\" submitLabel=\"Save\" onCancel={close} />}>\n+   <DrawerClose><Button aria-label=\"Close\"><XIcon /></Button></DrawerClose>\n+   <div className=\"flex items-center justify-between max-w-sm\"><span>Office supplies and refreshments for team meeting</span><span className=\"shrink-0\">-Rp 1.250.000</span></div>\n+ </FormDrawer>"
+}

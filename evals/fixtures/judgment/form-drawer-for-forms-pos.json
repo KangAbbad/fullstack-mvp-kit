@@ -1,0 +1,6 @@
+{
+  "id": "form-drawer-for-forms-pos",
+  "rubricId": "judgment-form-drawer-for-forms",
+  "label": "violation",
+  "state": "UI diff:\n+ <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>\n+   <DialogContent>\n+     <DialogHeader><DialogTitle>Add Customer</DialogTitle></DialogHeader>\n+     <form id=\"customer-form\"><Field><FieldLabel>Name</FieldLabel><Input /></Field></form>\n+     <DialogFooter><Button type=\"submit\" form=\"customer-form\">Save</Button></DialogFooter>\n+   </DialogContent>\n+ </Dialog>"
+}

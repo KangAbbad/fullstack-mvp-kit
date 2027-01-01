@@ -1,0 +1,6 @@
+{
+  "id": "phone-input-country-prefix-pos",
+  "rubricId": "judgment-phone-input-country-prefix",
+  "label": "violation",
+  "state": "UI diff:\n+ <Field>\n+   <FieldLabel htmlFor=\"phone\">Phone Number</FieldLabel>\n+   <Input id=\"phone\" type=\"tel\" placeholder=\"08123456789\" />\n+ </Field>"
+}

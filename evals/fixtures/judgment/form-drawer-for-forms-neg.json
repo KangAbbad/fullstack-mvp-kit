@@ -1,0 +1,6 @@
+{
+  "id": "form-drawer-for-forms-neg",
+  "rubricId": "judgment-form-drawer-for-forms",
+  "label": "clean",
+  "state": "UI diff:\n+ <FormDrawer open={isCreateOpen} onOpenChange={setIsCreateOpen} title=\"Add Customer\" footer={<FormDrawerFooter formId=\"customer-form\" submitLabel=\"Save\" onCancel={close} />}>\n+   <form id=\"customer-form\"><Field><FieldLabel>Name</FieldLabel><Input /></Field></form>\n+ </FormDrawer>"
+}

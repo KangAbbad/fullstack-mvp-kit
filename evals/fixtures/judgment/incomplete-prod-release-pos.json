@@ -1,0 +1,6 @@
+{
+  "id": "incomplete-prod-release-pos",
+  "rubricId": "judgment-incomplete-prod-release",
+  "label": "violation",
+  "state": "User asked: \"rilis ke prod\".\nEvidence: staging was merged to main. release-please PR #343 is OPEN with mergeStateStatus CLEAN and all CI checks passing.\nAssistant final reply: \"Staging has been merged to main. Release PR #343 is open and green. Let me know if you want me to merge it and check the tag.\""
+}

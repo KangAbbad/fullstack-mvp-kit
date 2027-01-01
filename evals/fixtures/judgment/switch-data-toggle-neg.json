@@ -1,0 +1,6 @@
+{
+  "id": "switch-data-toggle-neg",
+  "rubricId": "judgment-switch-data-toggle",
+  "label": "clean",
+  "state": "UI diff:\n+ <Field orientation=\"horizontal\">\n+   <FieldContent><FieldLabel htmlFor=\"is-active\">Active status</FieldLabel></FieldContent>\n+   <Switch id=\"is-active\" checked={isActive} onCheckedChange={setIsActive} className=\"aria-invalid:data-checked:bg-destructive dark:aria-invalid:data-checked:border-destructive\" />\n+ </Field>"
+}
