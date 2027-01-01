@@ -90,6 +90,7 @@ Before changing code:
 | Lucide imports           | `import { Plus }`                               | `import { PlusIcon }`                                    |
 | Tailwind conditionals    | `className={isActive ? 'bg-blue' : 'bg-gray'}`  | Use `clsx` for conditional classes                       |
 | Hand-rolled forms        | `useState` + `safeParse` / custom `FormField`   | `@tanstack/react-form` + shadcn `Field*` (Standard Schema) |
+| Phone number input       | Bare `<Input type="tel">`                        | `PhoneInput` (`InputGroup` + `Combobox` multi-country / `InputGroupText` single) |
 
 ## References
 
