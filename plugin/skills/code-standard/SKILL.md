@@ -89,6 +89,7 @@ Before changing code:
 | Clickable element        | `<div onClick={...}>` or missing pointer cursor | Use semantic `<button type="button">` + `cursor-pointer` |
 | Lucide imports           | `import { Plus }`                               | `import { PlusIcon }`                                    |
 | Tailwind conditionals    | `className={isActive ? 'bg-blue' : 'bg-gray'}`  | Use `clsx` for conditional classes                       |
+| Hand-rolled forms        | `useState` + `safeParse` / custom `FormField`   | `@tanstack/react-form` + shadcn `Field*` (Standard Schema) |
 
 ## References
 
