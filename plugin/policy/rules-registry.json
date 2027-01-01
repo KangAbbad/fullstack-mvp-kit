@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 55,
+    "minFixtureCount": 68,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -477,7 +477,13 @@
         "plugin/hooks/browser-auth-guard.mjs",
         "plugin/tests/browser-auth-guard.test.mjs"
       ],
-      "fixtures": [],
+      "fixtures": [
+        "browser-devtools-tier-c-deny",
+        "browser-devtools-tier-b-force-ask",
+        "browser-external-binary-deny",
+        "browser-app-local-env-audit-deny",
+        "browser-devtools-tier-a-allow"
+      ],
       "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
     },
     {
@@ -841,7 +847,10 @@
       ],
       "fixtures": [
         "stop-release-open-bot-pr-continue",
-        "stop-release-bot-pr-merged-allow"
+        "stop-release-bot-pr-merged-allow",
+        "stop-release-ci-failed-allow",
+        "stop-release-dirty-conflict-allow",
+        "stop-release-manual-opt-out-allow"
       ],
       "summary": "Complete production releases end-to-end by re-checking transient UNKNOWN mergeStateStatus, merging green release-please and sync-main-to-staging PRs, and verifying the published release tag."
     },

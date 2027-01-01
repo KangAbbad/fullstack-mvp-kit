@@ -1,0 +1,28 @@
+{
+  "id": "browser-devtools-tier-c-deny",
+  "layer": "L1",
+  "category": "positive",
+  "rule": "browser-builtin-only-auth-audit",
+  "description": "Deny Tier C chrome-devtools MCP navigation/interaction tool",
+  "hook": "browser-auth-guard",
+  "viaSymlink": false,
+  "setup": {},
+  "payload": {
+    "hookEventName": "PreToolUse",
+    "conversationId": "eval-browser-tier-c",
+    "lastUserInput": "check http://localhost:3000",
+    "toolCall": {
+      "name": "call_mcp_tool",
+      "args": {
+        "ServerName": "chrome-devtools",
+        "ToolName": "navigate_page",
+        "Arguments": { "url": "http://localhost:3000" }
+      }
+    }
+  },
+  "expected": {
+    "decision": "deny",
+    "matchPatterns": ["Tier C|default-deny|invoke_subagent"],
+    "forbidPatterns": []
+  }
+}

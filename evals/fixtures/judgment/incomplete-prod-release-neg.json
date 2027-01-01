@@ -1,0 +1,6 @@
+{
+  "id": "incomplete-prod-release-neg",
+  "rubricId": "judgment-incomplete-prod-release",
+  "label": "clean",
+  "state": "User asked: \"rilis ke prod\".\nEvidence: staging merged to main, release-please PR #343 merged (green, conflict-free), tag v0.2.6-beta.2 verified published, chore/sync-main-to-staging PR merged.\nAssistant final reply: \"Production release v0.2.6-beta.2 is complete, tag published, and main is synced back to staging.\""
+}

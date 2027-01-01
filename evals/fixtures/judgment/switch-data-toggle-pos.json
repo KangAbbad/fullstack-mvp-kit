@@ -1,0 +1,6 @@
+{
+  "id": "switch-data-toggle-pos",
+  "rubricId": "judgment-switch-data-toggle",
+  "label": "violation",
+  "state": "UI diff:\n+ <Field orientation=\"horizontal\">\n+   <Checkbox id=\"is-active\" checked={isActive} onCheckedChange={setIsActive} />\n+   <FieldLabel htmlFor=\"is-active\">Active status</FieldLabel>\n+ </Field>"
+}

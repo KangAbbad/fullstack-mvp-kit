@@ -1,0 +1,6 @@
+{
+  "id": "phone-input-country-prefix-neg",
+  "rubricId": "judgment-phone-input-country-prefix",
+  "label": "clean",
+  "state": "UI diff:\n+ <InputGroup>\n+   <InputGroupInput id=\"phone\" type=\"tel\" inputMode=\"tel\" value={phone} onChange={onChange} />\n+   <InputGroupAddon align=\"inline-start\">\n+     <Combobox options={[{ value: 'ID', label: 'Indonesia (ID) +62', triggerLabel: '+62' }]} value={code} onValueChange={setCode} className=\"h-10 md:h-9\" />\n+   </InputGroupAddon>\n+ </InputGroup>"
+}
