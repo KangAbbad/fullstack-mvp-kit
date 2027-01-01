@@ -61,8 +61,9 @@ const ZERO_ERROR_CLAIM_RE =
 const VERIFY_CMD_RE =
   /\b(?:npm\s+run\s+(?:test|lint|eval|build|check|typecheck)|node\s+--test|node\s+evals\/|node\s+scripts\/lint-|bun\s+(?:run\s+)?(?:test|lint|build|check)|pnpm\s+(?:run\s+)?(?:test|lint|build|check)|pytest|cargo\s+test|go\s+test)\b/i;
 const UI_CAPTURE_REQUEST_RE =
-  /\b(?:ui:capture|screenshot(?:s)?|capture\s+ui|tangkap\s+layar)\b/i;
+  /\b(?:ui:capture|screenshot(?:s)?|capture\s+ui|tangkap\s+layar|verifikasi\s+visual|visual\s+verif\w*|video\s+singkat|screen\s*record\w*|rekam(?:an)?\s+layar)\b/i;
 const UI_CAPTURE_CMD_RE = /\b(?:ui:capture|capture-ui\.mjs)\b/i;
+const STOP_HOOK_BLOCK_RE = /Stop hook blocked termination/i;
 
 const DANGLING_CONFIRM_RE =
   /(?:(?:silakan|mohon|tolong)\s+(?:konfirmasi|pilih|tentukan)[^.\n]{0,100}(?:di\s+bawah|berikut|sebelum|popup|dialog|modal|tombol)|pilih\s+(?:tindak\s+lanjut|langkah|preferensi|opsi|pilihan|cakupan)[^.\n]{0,80}(?:di\s+bawah|berikut|sebelum|popup|dialog|modal)|pada\s+(?:popup|dialog|kartu)\s+(?:konfirmasi|pilihan|pertanyaan)|konfirmasi\s+(?:pilihan|preferensi|cakupan|opsi)[^.\n]{0,60}(?:di\s+bawah|berikut|popup|sebelum)|\b(?:please\s+)?(?:confirm|choose|select|pick)\s+(?:(?:your|the|preferred|desired|next|final)\s+){0,3}(?:options?|choices?|preferences?|scope|next\s+step|steps?)[^.\n]{0,60}\b(?:below|popup|dialog|modal|before\s+(?:i|we)\s+(?:proceed|start|spawn|create|run))\b)/i;
@@ -643,6 +644,36 @@ export function hasPassingVerificationInTurn(entries) {
   return getVerificationStatusInTurn(entries).allLatestPassed;
 }
 
+export function hasAnsweredAskQuestionAfterStopBlock(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  const { turnStart } = findCurrentTurnStart(entries);
+  let lastStopBlockIndex = -1;
+  for (let i = turnStart; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    if (type !== "SYSTEM_MESSAGE") continue;
+    const msgText = String(
+      entry?.content ?? entry?.text ?? entry?.systemMessage ?? "",
+    );
+    if (STOP_HOOK_BLOCK_RE.test(msgText)) {
+      lastStopBlockIndex = i;
+    }
+  }
+  if (lastStopBlockIndex === -1) return false;
+
+  for (let i = lastStopBlockIndex + 1; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const type = String(entry?.type ?? "").toUpperCase();
+    if (type !== "PLANNER_RESPONSE" || !Array.isArray(entry?.tool_calls)) {
+      continue;
+    }
+    if (entry.tool_calls.some((tc) => String(tc?.name ?? "") === "ask_question")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function analyzeMissingAskQuestion(entries) {
   if (!Array.isArray(entries) || entries.length === 0) {
     return { missing: false, kind: null };
@@ -661,7 +692,7 @@ export function analyzeMissingAskQuestion(entries) {
 
   let sawQuotaCheck = false;
   let sawSwarmAdd = false;
-  let sawAskQuestionInTurn = false;
+  let sawAskQuestionAfterQuota = false;
   let lastAssistant = null;
 
   for (let i = turnStart; i < entries.length; i += 1) {
@@ -677,13 +708,16 @@ export function analyzeMissingAskQuestion(entries) {
     for (const tc of toolCalls) {
       const name = String(tc?.name ?? "");
       if (name === "ask_question") {
-        sawAskQuestionInTurn = true;
+        if (sawQuotaCheck) {
+          sawAskQuestionAfterQuota = true;
+        }
       } else if (name === "run_command") {
         const cmdLine = unwrapTranscriptArg(
           tc?.args?.CommandLine ?? tc?.args?.commandLine ?? "",
         );
         if (/check-swarm-quota\.mjs/.test(cmdLine)) {
           sawQuotaCheck = true;
+          sawAskQuestionAfterQuota = false;
         }
       } else if (name === "swarm") {
         const action = unwrapTranscriptArg(tc?.args?.action ?? "");
@@ -720,7 +754,7 @@ export function analyzeMissingAskQuestion(entries) {
   if (
     sawQuotaCheck &&
     !sawSwarmAdd &&
-    !sawAskQuestionInTurn &&
+    !sawAskQuestionAfterQuota &&
     SWARM_PREFLIGHT_WAIT_RE.test(tail)
   ) {
     return { missing: true, kind: "swarm-preflight" };
@@ -786,6 +820,18 @@ export function evaluateStop(
     return {};
   }
   if (input?.continuationActive === true) {
+    // Harness keeps continuationActive=true after answered ask_question tool calls
+    // within the same turn. Re-run Check 7 only when a new ask_question phase occurred
+    // after the previous stop-hook block so anti-loop behavior remains intact.
+    if (hasAnsweredAskQuestionAfterStopBlock(transcriptEntries)) {
+      const askStatus = analyzeMissingAskQuestion(transcriptEntries);
+      if (askStatus.missing) {
+        return {
+          decision: "continue",
+          reason: `Missing \`ask_question\` tool call (${askStatus.kind}): your final message asks the user to confirm choices, but no \`ask_question\` tool call was emitted. Call \`ask_question\` now with empty or one-line prose (do not repeat the long summary) and place literal \`(Recommended)\` on the first option of every question.`,
+        };
+      }
+    }
     return {};
   }
 
@@ -913,14 +959,14 @@ export function evaluateStop(
     );
   }
 
-  // Check 6: Mandatory ui:capture when user requested screenshot/capture evidence
+  // Check 6: Conditional visual verification / capture (screenshot or short video) when requested
   if (
     UI_CAPTURE_REQUEST_RE.test(String(input?.lastUserInput ?? "")) &&
     hasUiCaptureScript(input?.cwd) &&
     !verifyStatus.ranUiCapture
   ) {
     reasons.push(
-      "UI capture requested and `package.json` defines `ui:capture`, but `ui:capture` did not complete with `exit_code: 0` in this turn. Run `ui:capture` and inspect the captures before finishing.",
+      "Visual verification or capture (screenshot or short video) was requested and `package.json` defines `ui:capture`, but `ui:capture` did not complete with `exit_code: 0` in this turn. Run `ui:capture` and inspect the captures before finishing.",
     );
   }
 

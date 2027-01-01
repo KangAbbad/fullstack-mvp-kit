@@ -3,7 +3,7 @@
   "ratchetBaseline": {
     "maxGaps": 0,
     "maxTestSkips": 0,
-    "minFixtureCount": 69,
+    "minFixtureCount": 76,
     "lockedRuleIds": [
       "workflow-expected-pain-plan",
       "workflow-gh-issue-before-impl",
@@ -482,7 +482,11 @@
         "browser-devtools-tier-b-force-ask",
         "browser-external-binary-deny",
         "browser-app-local-env-audit-deny",
-        "browser-devtools-tier-a-allow"
+        "browser-devtools-tier-a-allow",
+        "browser-app-local-js-chain-not-external",
+        "browser-external-userinfo-url-deny",
+        "browser-no-auth-prompt-external-injection-deny",
+        "browser-public-docs-js-chain-allow"
       ],
       "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
     },
@@ -837,8 +841,12 @@
       "status": "enforced",
       "enforcement": ["stop-hook"],
       "enforcedBy": ["plugin/hooks/stop-guard.mjs"],
-      "fixtures": ["stop-ui-valid-uat-allow"],
-      "summary": "Require ui:capture to pass when user requests screenshot evidence and package.json defines ui:capture."
+      "fixtures": [
+        "stop-ui-valid-uat-allow",
+        "stop-visual-video-capture-continue",
+        "stop-visual-not-needed-non-ui-allow"
+      ],
+      "summary": "Require conditional visual verification/capture (screenshot or short video via ui:capture) when needed or requested and package.json defines ui:capture; skip for non-visual work."
     },
     {
       "id": "stop-no-dangling-ask-question",
@@ -850,6 +858,7 @@
       "fixtures": [
         "stop-dangling-ask-question-continue",
         "stop-dangling-ask-question-with-tool-allow",
+        "stop-dangling-after-answered-ask-continue",
         "stop-swarm-preflight-missing-ask-continue"
       ],
       "summary": "Require emitting ask_question whenever the final response promises confirmation choices below/popup, ends with a confirmation colon, or finishes /swarm pre-flight after check-swarm-quota.mjs without spawning or asking."
