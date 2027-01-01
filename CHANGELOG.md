@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.6-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.5-beta.2...v0.2.6-beta.2) (2027-01-01)
+
+
+### Features
+
+* **browser-guard:** add 3-tier least-privilege allowlist for chrome-devtools MCP ([#345](https://github.com/KangAbbad/fullstack-mvp-kit/issues/345)) ([5c95943](https://github.com/KangAbbad/fullstack-mvp-kit/commit/5c95943124f6ffce448bd66340cb95e70b57e02c)), refs [#344](https://github.com/KangAbbad/fullstack-mvp-kit/issues/344)
+* **hooks:** enforce remaining disciplines deterministically and expand parity scan ([#337](https://github.com/KangAbbad/fullstack-mvp-kit/issues/337)) ([4c93182](https://github.com/KangAbbad/fullstack-mvp-kit/commit/4c93182c80287567f9d881363806ef32b2061956)), refs [#334](https://github.com/KangAbbad/fullstack-mvp-kit/issues/334)
+* **judgment:** wire Jev runtime shadow logger in Stop hook with Setup Wizard toggle ([#339](https://github.com/KangAbbad/fullstack-mvp-kit/issues/339)) ([9b9dac8](https://github.com/KangAbbad/fullstack-mvp-kit/commit/9b9dac88727b3519d04591c6ea773b804ed05c9d)), refs [#336](https://github.com/KangAbbad/fullstack-mvp-kit/issues/336)
+
+
+### Bug Fixes
+
+* **hooks:** enforce hard /swarm decision gate and recognize background gh pr merge ([#341](https://github.com/KangAbbad/fullstack-mvp-kit/issues/341)) ([fb38629](https://github.com/KangAbbad/fullstack-mvp-kit/commit/fb3862970d69cc366dbd39dbebb5c09dd7e44304)), refs [#340](https://github.com/KangAbbad/fullstack-mvp-kit/issues/340)
+
 ## [0.2.5-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.4-beta.2...v0.2.5-beta.2) (2026-12-31)
 
 
