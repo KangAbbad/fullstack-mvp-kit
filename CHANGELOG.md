@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.11-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.10-beta.2...v0.2.11-beta.2) (2027-01-01)
+
+
+### Features
+
+* **plugin:** enforce agent-owned UI verification and add Jev auto-tuning analytics ([#380](https://github.com/KangAbbad/fullstack-mvp-kit/issues/380)) ([6eaee3b](https://github.com/KangAbbad/fullstack-mvp-kit/commit/6eaee3b66876cb93f789d9660afd1a6b62226b25)), refs [#379](https://github.com/KangAbbad/fullstack-mvp-kit/issues/379)
+
+
+### Bug Fixes
+
+* **audit:** fix Jev score logging, symlink CLIs, timeout budget, 3-tier docs, and UI standards split ([#374](https://github.com/KangAbbad/fullstack-mvp-kit/issues/374)) ([8a434d7](https://github.com/KangAbbad/fullstack-mvp-kit/commit/8a434d7dff0b63bc48b5f210a94a98d1110dbed0)), refs [#373](https://github.com/KangAbbad/fullstack-mvp-kit/issues/373)
+
 ## [0.2.10-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.9-beta.2...v0.2.10-beta.2) (2027-01-01)
 
 
