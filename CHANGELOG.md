@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.12-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.11-beta.2...v0.2.12-beta.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **browser-auth-guard:** prevent dotted JS identifier false positives and sticky external state ([#384](https://github.com/KangAbbad/fullstack-mvp-kit/issues/384)) ([2d8ac69](https://github.com/KangAbbad/fullstack-mvp-kit/commit/2d8ac69e41f0188bf9a4842d9eea4437ab038b9d)), refs [#383](https://github.com/KangAbbad/fullstack-mvp-kit/issues/383)
+* **stop-guard:** catch dangling ask_question after continuation and add conditional visual step ([#386](https://github.com/KangAbbad/fullstack-mvp-kit/issues/386)) ([6fa975f](https://github.com/KangAbbad/fullstack-mvp-kit/commit/6fa975f94a96542893a1dd5aa952348d34637c12)), refs [#385](https://github.com/KangAbbad/fullstack-mvp-kit/issues/385)
+
 ## [0.2.11-beta.2](https://github.com/KangAbbad/fullstack-mvp-kit/compare/v0.2.10-beta.2...v0.2.11-beta.2) (2027-01-01)
 
 
