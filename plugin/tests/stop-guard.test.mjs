@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -9,6 +9,7 @@ import {
   analyzeStagingPrTurn,
   evaluateStop,
   getChangedFiles,
+  hasAnsweredAskQuestionAfterStopBlock,
 } from '../hooks/stop-guard.mjs'
 
 describe('hooks/stop-guard.mjs', () => {
@@ -746,5 +747,67 @@ describe('stop-guard Check 7: missing ask_question', () => {
     ]
     assert.deepEqual(analyzeMissingAskQuestion(entries), { missing: false, kind: null })
     assert.deepEqual(run(entries), {})
+  })
+
+  it('catches dangling colon prompt even when continuationActive is true after an answered ask_question', () => {
+    const entries = [
+      user,
+      asst('Silakan pilih langkah berikutnya.'),
+      {
+        type: 'SYSTEM_MESSAGE',
+        content: 'Stop hook blocked termination: Missing `ask_question` tool call (dangling-prose).',
+      },
+      asst('', [{ name: 'ask_question', args: {} }]),
+      { type: 'GENERIC', status: 'DONE', content: 'A1: (Recommended) Lanjut' },
+      asst('Silakan pilih cara melanjutkan:'),
+    ]
+    assert.equal(hasAnsweredAskQuestionAfterStopBlock(entries), true)
+    const res = run(entries, { ...payload, continuationActive: true })
+    assert.equal(res.decision, 'continue')
+    assert.match(res.reason, /dangling-colon/)
+  })
+
+  it('still catches swarm-preflight when an unrelated ask_question ran before check-swarm-quota.mjs', () => {
+    const entries = [
+      { type: 'USER_INPUT', content: '/swarm redesign dialog' },
+      asst('', [{ name: 'ask_question', args: {} }]),
+      { type: 'GENERIC', status: 'DONE', content: 'A1: Koordinasikan dengan /swarm' },
+      asst('', [quotaCall]),
+      { type: 'GENERIC', status: 'DONE', exit_code: 0, content: '{"ok":true}' },
+      asst(swarmWait),
+    ]
+    assert.equal(analyzeMissingAskQuestion(entries).kind, 'swarm-preflight')
+    assert.equal(run(entries).decision, 'continue')
+  })
+
+  it('requires ui:capture on visual verification or short video request only when ui:capture exists', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fmk-stop-visual-'))
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { 'ui:capture': 'node cap.mjs' } }))
+      const res = evaluateStop(
+        {
+          cwd: dir,
+          terminationReason: 'NO_TOOL_CALL',
+          continuationActive: false,
+          lastUserInput: 'tolong tambahkan verifikasi visual atau video singkat hasil pekerjaan',
+        },
+        { changedFiles: [], transcriptEntries: [user, asst('Selesai.')] },
+      )
+      assert.equal(res.decision, 'continue')
+      assert.match(res.reason, /ui:capture/)
+
+      const nonVisual = evaluateStop(
+        {
+          cwd: dir,
+          terminationReason: 'NO_TOOL_CALL',
+          continuationActive: false,
+          lastUserInput: 'perbaiki helper pure backend saja',
+        },
+        { changedFiles: ['apps/api/src/utils.ts'], transcriptEntries: [user, asst('Selesai.')] },
+      )
+      assert.deepEqual(nonVisual, {})
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

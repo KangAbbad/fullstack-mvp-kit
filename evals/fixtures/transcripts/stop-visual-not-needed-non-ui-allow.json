@@ -1,0 +1,41 @@
+{
+  "id": "stop-visual-not-needed-non-ui-allow",
+  "layer": "L2",
+  "category": "transcript-replay",
+  "rule": "stop-ui-capture-when-requested",
+  "description": "Allow stop without visual capture for non-visual backend/hook changes when no visual evidence was requested",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "package.json": "{\"name\":\"demo-app\",\"scripts\":{\"ui:capture\":\"node scripts/capture.mjs\"}}",
+      "apps/api/src/utils.ts": "export const ok = true;\n"
+    },
+    "gitInit": true,
+    "gitBranch": "fix/backend-helper",
+    "gitModifiedFiles": {
+      "apps/api/src/utils.ts": "export const ok = false;\n"
+    },
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "perbaiki helper backend saja"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Helper backend sudah diperbarui."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false,
+    "lastUserInput": "perbaiki helper backend saja"
+  },
+  "expected": {
+    "decision": "allow",
+    "matchPatterns": [],
+    "forbidPatterns": []
+  }
+}

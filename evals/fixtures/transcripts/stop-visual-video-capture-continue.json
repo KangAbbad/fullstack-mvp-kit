@@ -1,0 +1,36 @@
+{
+  "id": "stop-visual-video-capture-continue",
+  "layer": "L2",
+  "category": "transcript-replay",
+  "rule": "stop-ui-capture-when-requested",
+  "description": "Block stop when user requests visual verification or short video capture in a repo with ui:capture and no capture ran",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {
+      "package.json": "{\"name\":\"demo-app\",\"scripts\":{\"ui:capture\":\"node scripts/capture.mjs\"}}"
+    },
+    "gitInit": false,
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "tambahkan verifikasi visual atau video singkat hasil pekerjaan"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Semua perubahan selesai."
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": false,
+    "lastUserInput": "tambahkan verifikasi visual atau video singkat hasil pekerjaan"
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": ["ui:capture", "screenshot or short video"],
+    "forbidPatterns": []
+  }
+}

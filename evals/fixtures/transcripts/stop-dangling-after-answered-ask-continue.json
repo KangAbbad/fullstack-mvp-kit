@@ -1,0 +1,55 @@
+{
+  "id": "stop-dangling-after-answered-ask-continue",
+  "layer": "L2",
+  "category": "transcript-replay",
+  "rule": "stop-no-dangling-ask-question",
+  "description": "Catch a second dangling colon prompt even when continuationActive stays true after an answered ask_question tool call",
+  "hook": "stop-guard",
+  "viaSymlink": false,
+  "setup": {
+    "quotaCache": null,
+    "files": {},
+    "gitInit": false,
+    "transcriptEntries": [
+      {
+        "type": "USER_INPUT",
+        "content": "lanjutkan perbaikan"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Silakan pilih langkah berikutnya."
+      },
+      {
+        "type": "SYSTEM_MESSAGE",
+        "content": "Stop hook blocked termination: Missing `ask_question` tool call (dangling-prose)."
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [
+          {
+            "name": "ask_question",
+            "args": { "questions": "[]" }
+          }
+        ]
+      },
+      {
+        "type": "GENERIC",
+        "status": "DONE",
+        "content": "A1: (Recommended) Lanjut"
+      },
+      {
+        "type": "PLANNER_RESPONSE",
+        "content": "Silakan pilih cara melanjutkan:"
+      }
+    ]
+  },
+  "payload": {
+    "terminationReason": "NO_TOOL_CALL",
+    "continuationActive": true
+  },
+  "expected": {
+    "decision": "continue",
+    "matchPatterns": ["ask_question", "dangling-colon"],
+    "forbidPatterns": []
+  }
+}
