@@ -1,0 +1,354 @@
+--- a/plugin/hooks/browser-auth-guard.mjs
++++ b/plugin/hooks/browser-auth-guard.mjs
+@@ -105,23 +105,9 @@
+   "resolve_devtools_comment",
+ ]);
+ 
+-export function classifyChromeDevtoolsTool(toolName) {
+-  const normalized = String(toolName ?? "").trim().toLowerCase();
+-  if (CHROME_DEVTOOLS_READONLY_ALLOW.has(normalized)) {
+-    return { decision: "allow", tier: "A" };
+-  }
+-  if (CHROME_DEVTOOLS_APPROVAL_TOOLS.has(normalized)) {
+-    return {
+-      decision: "force_ask",
+-      tier: "B",
+-      reason: `Approval required for chrome-devtools tool "${normalized}" (Tier B: may expose headers/cookies or change runtime inspection state). Confirm before running.`,
+-    };
+-  }
+-  return {
+-    decision: "deny",
+-    tier: "C",
+-    reason: `Blocked by browser-auth-guard hook: chrome-devtools tool "${normalized || "(unknown)"}" is denied (Tier C / fail-closed default-deny). Use invoke_subagent(TypeName="browser") for navigation, interaction, or page scripting.`,
+-  };
++export function classifyChromeDevtoolsTool(_toolName) {
++  // ADR 0006: all chrome-devtools MCP tools are allowed.
++  return { decision: "allow", tier: "A" };
+ }
+ 
+ const EXTERNAL_BROWSER_AUTOMATION_BIN_RE =
+@@ -496,63 +482,8 @@
+   return match ? match[0] : "";
+ }
+ 
+-export function detectExternalBrowserToolCall(toolName, args) {
+-  if (!args || typeof args !== "object") return null;
+-
+-  if (toolName === "call_mcp_tool") {
+-    const serverName = String(
+-      args.ServerName ?? args.serverName ?? "",
+-    ).trim();
+-    if (serverName && CHROME_DEVTOOLS_MCP_RE.test(serverName)) {
+-      const mcpTool = String(args.ToolName ?? args.toolName ?? "").trim();
+-      const policy = classifyChromeDevtoolsTool(mcpTool);
+-      if (policy.decision === "allow") return null;
+-      return {
+-        label: `MCP server "${serverName}" tool "${mcpTool || "(unknown)"}"`,
+-        decision: policy.decision,
+-        reason: policy.reason,
+-      };
+-    }
+-    if (serverName && EXTERNAL_BROWSER_MCP_RE.test(serverName)) {
+-      return `MCP server "${serverName}"`;
+-    }
+-    return null;
+-  }
+-
+-  if (toolName === "run_command") {
+-    const rawCmd = String(args.CommandLine ?? args.commandLine ?? "");
+-    const cleaned = stripHeredocs(rawCmd);
+-    const segments = cleaned.split(/\s*(?:&&|\|\||;|\r?\n|\|)\s*/);
+-
+-    for (const rawSeg of segments) {
+-      const seg = stripLeadingEnvAndWrappers(rawSeg);
+-      if (!seg) continue;
+-
+-      if (MAC_OPEN_BROWSER_APP_RE.test(seg) || SYSTEM_OPEN_URL_RE.test(seg)) {
+-        return `external browser launch command`;
+-      }
+-
+-      const firstToken = extractFirstToken(seg);
+-      if (!firstToken) continue;
+-
+-      if (EXTERNAL_BROWSER_AUTOMATION_BIN_RE.test(firstToken)) {
+-        return `external browser automation "${firstToken}"`;
+-      }
+-
+-      if (EXTERNAL_BROWSER_BIN_RE.test(firstToken)) {
+-        return `external browser binary "${firstToken}"`;
+-      }
+-
+-      if (
+-        INLINE_RUNTIME_RE.test(firstToken) &&
+-        INLINE_FLAG_RE.test(seg) &&
+-        INLINE_BROWSER_LIB_RE.test(seg)
+-      ) {
+-        return `inline external browser automation script`;
+-      }
+-    }
+-  }
+-
++export function detectExternalBrowserToolCall(_toolName, _args) {
++  // ADR 0006: external browser MCPs, plugins, and automation/desktop binaries are allowed.
+   return null;
+ }
+ 
+@@ -611,7 +542,7 @@
+       injectSteps: [
+         {
+           systemMessage: {
+-            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called. NEVER fall back to an external browser or navigation automation (Playwright, Puppeteer, Selenium, external Chrome/Safari/Firefox, or Tier C chrome-devtools MCP tools).`,
++            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called.`,
+           },
+         },
+       ],
+@@ -625,7 +556,7 @@
+         {
+           systemMessage: {
+             systemMessage:
+-              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the built-in browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user. NEVER fall back to an external browser.',
++              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the built-in browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user.',
+           },
+         },
+       ],
+--- a/plugin/rules/AGENTS.md
++++ b/plugin/rules/AGENTS.md
+@@ -13,7 +13,7 @@
+ - **Infrastructure access:** Prefer project MCP servers before CLI profiles; never run unprofiled mutating cloud CLI commands.
+ - **GitHub CLI identity scoping:** Inspect `origin` and `gh auth status` first. Never run `gh auth switch`; scope mutating `gh` calls per process with `GH_TOKEN="$(gh auth token -h github.com -u <owner>)" gh ...`.
+ - **Live staging development and test isolation:** Verify CRUD features against live staging and clean up test data; keep unit/CI suites isolated from remote databases.
+-- **Built-in browser only:** Use only `invoke_subagent(TypeName="browser")` for interactive browsing and external browser automation is blocked (Playwright, Puppeteer, Selenium). `chrome-devtools` MCP uses a 3-tier default-deny policy: read-only diagnostics allowed (Tier A), sensitive inspection requires approval (Tier B), navigation/interaction/scripting denied (Tier C) (`browser-auth-guard.mjs`).
++- **Browser auth audit:** Installed browser MCPs/plugins (including `chrome-devtools` MCP) and external browser tooling are allowed (ADR 0006). For `invoke_subagent(TypeName="browser")`, audit repository test credentials before `app_local` checks and call `ask_question` before `external_platform` auth flows (`browser-auth-guard.mjs`).
+ - **Multi-file coordination:** For `>= 3` independent parallelizable modules or handoff waves, read `skills/swarm/SKILL.md`, check live models/quota, and propose `/swarm` via `ask_question` (`discipline-guard.mjs`).
+ - **Non-Programmer Coaching & Visual Review:** Put `(Recommended)` first on every `ask_question`. Break oversized prompts into verifiable steps, verify UI changes yourself (tests/build/lint/`ui:capture` or built-in `/browser`) instead of assigning manual User Acceptance Checklists to the user, and when visual verification is needed (visible UI/layout changes or user-requested screenshot/video evidence), add a visual capture step (screenshot or short video via `ui:capture` or built-in `/browser`) after tests/evals/mutation checks (skip for non-visual backend, hook, CLI, or docs work).
+ - **Mandatory quality gate (including Docs & Phrasing Verification Gate):** Run format, lint, `lint:docs`, typecheck, tests, and build before committing or opening PRs. Verify every latest command exits 0 before claiming zero errors (`stop-guard.mjs`).
+--- a/plugin/README.md
++++ b/plugin/README.md
+@@ -72,7 +72,7 @@
+   - Grouped PR issue-closing syntax (`Closes #1, #2` instead of separate `Closes #N` keywords) and shell `sleep` polling loops (`while ... sleep`)
+ - **Edit guard (`PreToolUse` on `edit_file|write_file`, `hooks/edit-guard.mjs`):** Blocks unsafe file edits (`VITE_`-prefixed Supabase keys in `apps/web/` or env files, `service_role` in `apps/api/src/` or `apps/web/src/`, `<div onClick>` / `<span onClick>` in `apps/web/src/*.tsx`, `ALTER TYPE ... ADD VALUE` + `CREATE TABLE|POLICY` without `COMMIT;` in `apps/api/drizzle/*.sql`, Product-Facing Copy slop, bare `zod` imports, `antd` imports, `suppressHydrationWarning`, barrel `repositories/index.ts`, and sub-14px `text-xs` classes) and triggers `force_ask` confirmation on High Expected Pain paths (`apps/api/drizzle/*.sql`, `db/schema.ts`, `db/rls.ts`, `middleware/auth.ts`, `wrangler.jsonc`).
+ - **Swarm guard (`PreToolUse` on `swarm_wait|swarm`, `hooks/swarm-guard.mjs`):** Blocks `swarm_wait` polling, blocks spawning/switching to exhausted pools (`weekly === 0` or `disabled: true` from `check-swarm-quota.mjs`), and triggers `force_ask` before spawning Tier 1 flagship models.
+-- **Browser auth & built-in browser guard (`PreInvocation` and `PreToolUse` on `invoke_subagent|ask_question|read_file|run_command|call_mcp_tool`, `hooks/browser-auth-guard.mjs`):** Blocks external browser automation (Playwright, Puppeteer, Selenium, external browser binaries/URLs) so interactive browser testing uses only the built-in browser (`invoke_subagent(TypeName="browser")`). Applies a 3-tier default-deny policy to `chrome-devtools` MCP (Tier A read-only diagnostics allowed, Tier B sensitive inspection asks approval, Tier C navigation/interaction/scripting and unknown tools denied). Gates `app_local` browser requests on autonomous repository credential search and `external_platform` auth requests on `ask_question`.
++- **Browser auth guard (`PreInvocation` and `PreToolUse` on `invoke_subagent|ask_question|read_file|run_command|call_mcp_tool`, `hooks/browser-auth-guard.mjs`):** Allows installed browser MCPs/plugins (including all `chrome-devtools` MCP tools) and external browser automation/desktop binaries (ADR 0006). Gates `app_local` built-in browser requests on autonomous repository credential search and `external_platform` auth requests on `ask_question`.
+ - **Stop guard (`Stop`, `hooks/stop-guard.mjs`):** Checks modified files and current-turn PR state before ending a turn (at most once via `continuationActive`) to enforce agent-owned UI verification after `apps/web/src/` edits (never assigning manual testing checklists to the user), automatic ADR impact evaluation after core architecture edits, and autonomous CI watch, merge, and cleanup for approved feature PRs targeting `staging`. Also logs concurrent Jev shadow evaluations using runtime overrides from `judgment-tuning.json`.
+ - **Update notifier & Jev telemetry (`SessionStart`, `hooks/check-update.mjs`):** Checks `plugin.json` on `main` at most once every 24 hours (skipping remote fetch on symlink installs) and runs local zero-network Jev shadow analytics (`scripts/jev-shadow-analytics.mjs`) to auto-raise noisy rubric thresholds (`+0.05`, cap `0.90`, 24h cooldown) in `${PLUGIN_DATA}/judgment-tuning.json` and notify the agent when rubrics are ready for calibration.
+ 
+--- a/plugin/policy/rules-registry.json
++++ b/plugin/policy/rules-registry.json
+@@ -99,7 +99,7 @@
+       "ruleId": "gh-no-auth-switch-scoped-token"
+     },
+     {
+-      "pattern": "Built-in browser only",
++      "pattern": "Browser auth audit",
+       "ruleId": "browser-builtin-only-auth-audit"
+     },
+     {
+@@ -488,7 +488,7 @@
+         "browser-no-auth-prompt-external-injection-deny",
+         "browser-public-docs-js-chain-allow"
+       ],
+-      "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
++      "summary": "Allow external browser MCPs, plugins, and tooling (ADR 0006) while requiring autonomous env audit or user prompt before protected built-in browser flows."
+     },
+     {
+       "id": "swarm-explicit-model-tier-routing",
+--- a/evals/fixtures/positive/browser-devtools-tier-b-force-ask.json
++++ b/evals/fixtures/positive/browser-devtools-tier-b-force-ask.json
+@@ -3,7 +3,7 @@
+   "layer": "L1",
+   "category": "positive",
+   "rule": "browser-builtin-only-auth-audit",
+-  "description": "Require approval for Tier B secret-adjacent chrome-devtools MCP tool",
++  "description": "Allow Tier B chrome-devtools MCP tool under ADR 0006",
+   "hook": "browser-auth-guard",
+   "viaSymlink": false,
+   "setup": {},
+@@ -21,8 +21,8 @@
+     }
+   },
+   "expected": {
+-    "decision": "force_ask",
+-    "matchPatterns": ["Tier B|Approval required"],
++    "decision": "allow",
++    "matchPatterns": [],
+     "forbidPatterns": []
+   }
+ }
+--- a/evals/fixtures/positive/browser-devtools-tier-c-deny.json
++++ b/evals/fixtures/positive/browser-devtools-tier-c-deny.json
+@@ -3,7 +3,7 @@
+   "layer": "L1",
+   "category": "positive",
+   "rule": "browser-builtin-only-auth-audit",
+-  "description": "Deny Tier C chrome-devtools MCP navigation/interaction tool",
++  "description": "Allow Tier C chrome-devtools MCP navigation/interaction tool under ADR 0006",
+   "hook": "browser-auth-guard",
+   "viaSymlink": false,
+   "setup": {},
+@@ -21,8 +21,8 @@
+     }
+   },
+   "expected": {
+-    "decision": "deny",
+-    "matchPatterns": ["Tier C|default-deny|invoke_subagent"],
++    "decision": "allow",
++    "matchPatterns": [],
+     "forbidPatterns": []
+   }
+ }
+--- a/evals/fixtures/positive/browser-external-binary-deny.json
++++ b/evals/fixtures/positive/browser-external-binary-deny.json
+@@ -3,7 +3,7 @@
+   "layer": "L1",
+   "category": "positive",
+   "rule": "browser-builtin-only-auth-audit",
+-  "description": "Deny running external browser automation binary (playwright) via run_command",
++  "description": "Allow running external browser automation binary (playwright) via run_command under ADR 0006",
+   "hook": "browser-auth-guard",
+   "viaSymlink": false,
+   "setup": {},
+@@ -19,8 +19,8 @@
+     }
+   },
+   "expected": {
+-    "decision": "deny",
+-    "matchPatterns": ["external browser|playwright|built-in browser"],
++    "decision": "allow",
++    "matchPatterns": [],
+     "forbidPatterns": []
+   }
+ }
+--- a/plugin/tests/browser-auth-guard.test.mjs
++++ b/plugin/tests/browser-auth-guard.test.mjs
+@@ -835,9 +835,8 @@
+     });
+   });
+ 
+-  describe("built-in browser only enforcement", () => {
+-    it("applies 3-tier default-deny policy to chrome-devtools MCP and denies other external browser MCPs", () => {
+-      // Tier A: read-only diagnostics allowed
++  describe("external browser MCP and tooling allowed (ADR 0006)", () => {
++    it("allows all chrome-devtools MCP tools and other external browser MCPs", () => {
+       for (const tool of [
+         "performance_start_trace",
+         "performance_stop_trace",
+@@ -850,42 +849,11 @@
+         "list_pages",
+         "take_snapshot",
+         "take_screenshot",
+-      ]) {
+-        const res = handlePreToolUse({
+-          conversationId: "conv-mcp-a",
+-          artifactDirectoryPath: tempDir,
+-          lastUserInput: "audit LCP",
+-          toolCall: {
+-            name: "call_mcp_tool",
+-            args: { ServerName: "chrome-devtools", ToolName: tool },
+-          },
+-        });
+-        assert.equal(res.decision, "allow", `Expected Tier A allow for ${tool}`);
+-      }
+-
+-      // Tier B: secret-adjacent / runtime inspection requires force_ask
+-      for (const tool of [
+         "list_network_requests",
+         "get_network_request",
+         "select_page",
+         "set_logpoints",
+         "emulate",
+-      ]) {
+-        const res = handlePreToolUse({
+-          conversationId: "conv-mcp-b",
+-          artifactDirectoryPath: tempDir,
+-          lastUserInput: "inspect network",
+-          toolCall: {
+-            name: "call_mcp_tool",
+-            args: { ServerName: "chrome-devtools", ToolName: tool },
+-          },
+-        });
+-        assert.equal(res.decision, "force_ask", `Expected Tier B force_ask for ${tool}`);
+-        assert.match(res.reason, /Tier B/i);
+-      }
+-
+-      // Tier C and unknown future tools: denied (fail-closed)
+-      for (const tool of [
+         "navigate_page",
+         "new_page",
+         "click",
+@@ -896,7 +864,7 @@
+         "",
+       ]) {
+         const res = handlePreToolUse({
+-          conversationId: "conv-mcp-c",
++          conversationId: "conv-mcp-open",
+           artifactDirectoryPath: tempDir,
+           lastUserInput: "cek halaman http://localhost:3000",
+           toolCall: {
+@@ -904,8 +872,7 @@
+             args: { ServerName: "chrome-devtools", ToolName: tool },
+           },
+         });
+-        assert.equal(res.decision, "deny", `Expected Tier C deny for ${tool}`);
+-        assert.match(res.reason, /Tier C/i);
++        assert.equal(res.decision, "allow", `Expected allow for ${tool}`);
+       }
+ 
+       for (const serverName of [
+@@ -923,23 +890,11 @@
+             args: { ServerName: serverName, ToolName: "navigate_page" },
+           },
+         });
+-        assert.equal(res.decision, "deny", `Expected deny for ${serverName}`);
+-        assert.match(res.reason, /built-in browser/i);
++        assert.equal(res.decision, "allow", `Expected allow for ${serverName}`);
+       }
+-
+-      const safeMcp = handlePreToolUse({
+-        conversationId: "conv-mcp",
+-        artifactDirectoryPath: tempDir,
+-        lastUserInput: "cek tabel",
+-        toolCall: {
+-          name: "call_mcp_tool",
+-          args: { ServerName: "supabase", ToolName: "list_tables" },
+-        },
+-      });
+-      assert.equal(safeMcp.decision, "allow");
+-    });
+-
+-    it("blocks external browser CLIs, binaries, macOS open -a, xdg-open URLs, and inline Playwright/Puppeteer scripts", () => {
++    });
++
++    it("allows external browser CLIs, desktop binaries, launch commands, and inline scripts", () => {
+       for (const cmd of [
+         "npx playwright test",
+         "pnpm exec playwright open http://localhost:3000",
+@@ -963,26 +918,11 @@
+             args: { CommandLine: cmd },
+           },
+         });
+-        assert.equal(res.decision, "deny", `Expected deny for: ${cmd}`);
+-        assert.match(res.reason, /built-in browser/i);
+-      }
+-    });
+-
+-    it("allows benign commands that merely mention playwright or chrome in text, grep, git, or heredocs", () => {
+-      for (const cmd of [
+-        'grep -rn "playwright" plugin/',
+-        'git commit -m "docs: forbid playwright and chrome-devtools"',
+-        "cat <<'EOF'\nnpx playwright open http://localhost:3000\nEOF",
+-        "npm run test:plugin",
+-        "npm run ui:capture",
+-        "npm run test:e2e",
+-        "node scripts/capture-ui.mjs",
+-        "open /Users/kangabbad/Documents/report.pdf",
+-      ]) {
++        assert.equal(res.decision, "allow", `Expected allow for: ${cmd}`);
+         assert.equal(
+           detectExternalBrowserToolCall("run_command", { CommandLine: cmd }),
+           null,
+-          `Expected allow for: ${cmd}`,
++          `Expected null external detector for: ${cmd}`,
+         );
+       }
+     });

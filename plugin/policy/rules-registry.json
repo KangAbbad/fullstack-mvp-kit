@@ -99,7 +99,7 @@
       "ruleId": "gh-no-auth-switch-scoped-token"
     },
     {
-      "pattern": "Built-in browser only",
+      "pattern": "Browser auth audit",
       "ruleId": "browser-builtin-only-auth-audit"
     },
     {
@@ -488,7 +488,7 @@
         "browser-no-auth-prompt-external-injection-deny",
         "browser-public-docs-js-chain-allow"
       ],
-      "summary": "Block external browser automation (Playwright, Puppeteer, Selenium), enforce 3-tier default-deny chrome-devtools MCP policy (Tier A read-only allow, Tier B force_ask, Tier C deny), and require autonomous env audit or user prompt before protected built-in browser flows."
+      "summary": "Allow external browser MCPs, plugins, and tooling (ADR 0006) while requiring autonomous env audit or user prompt before protected built-in browser flows."
     },
     {
       "id": "swarm-explicit-model-tier-routing",

@@ -835,9 +835,8 @@ describe("browser-auth-guard", () => {
     });
   });
 
-  describe("built-in browser only enforcement", () => {
-    it("applies 3-tier default-deny policy to chrome-devtools MCP and denies other external browser MCPs", () => {
-      // Tier A: read-only diagnostics allowed
+  describe("external browser MCP and tooling allowed (ADR 0006)", () => {
+    it("allows all chrome-devtools MCP tools and other external browser MCPs", () => {
       for (const tool of [
         "performance_start_trace",
         "performance_stop_trace",
@@ -850,42 +849,11 @@ describe("browser-auth-guard", () => {
         "list_pages",
         "take_snapshot",
         "take_screenshot",
-      ]) {
-        const res = handlePreToolUse({
-          conversationId: "conv-mcp-a",
-          artifactDirectoryPath: tempDir,
-          lastUserInput: "audit LCP",
-          toolCall: {
-            name: "call_mcp_tool",
-            args: { ServerName: "chrome-devtools", ToolName: tool },
-          },
-        });
-        assert.equal(res.decision, "allow", `Expected Tier A allow for ${tool}`);
-      }
-
-      // Tier B: secret-adjacent / runtime inspection requires force_ask
-      for (const tool of [
         "list_network_requests",
         "get_network_request",
         "select_page",
         "set_logpoints",
         "emulate",
-      ]) {
-        const res = handlePreToolUse({
-          conversationId: "conv-mcp-b",
-          artifactDirectoryPath: tempDir,
-          lastUserInput: "inspect network",
-          toolCall: {
-            name: "call_mcp_tool",
-            args: { ServerName: "chrome-devtools", ToolName: tool },
-          },
-        });
-        assert.equal(res.decision, "force_ask", `Expected Tier B force_ask for ${tool}`);
-        assert.match(res.reason, /Tier B/i);
-      }
-
-      // Tier C and unknown future tools: denied (fail-closed)
-      for (const tool of [
         "navigate_page",
         "new_page",
         "click",
@@ -896,7 +864,7 @@ describe("browser-auth-guard", () => {
         "",
       ]) {
         const res = handlePreToolUse({
-          conversationId: "conv-mcp-c",
+          conversationId: "conv-mcp-open",
           artifactDirectoryPath: tempDir,
           lastUserInput: "cek halaman http://localhost:3000",
           toolCall: {
@@ -904,8 +872,7 @@ describe("browser-auth-guard", () => {
             args: { ServerName: "chrome-devtools", ToolName: tool },
           },
         });
-        assert.equal(res.decision, "deny", `Expected Tier C deny for ${tool}`);
-        assert.match(res.reason, /Tier C/i);
+        assert.equal(res.decision, "allow", `Expected allow for ${tool}`);
       }
 
       for (const serverName of [
@@ -923,23 +890,11 @@ describe("browser-auth-guard", () => {
             args: { ServerName: serverName, ToolName: "navigate_page" },
           },
         });
-        assert.equal(res.decision, "deny", `Expected deny for ${serverName}`);
-        assert.match(res.reason, /built-in browser/i);
+        assert.equal(res.decision, "allow", `Expected allow for ${serverName}`);
       }
-
-      const safeMcp = handlePreToolUse({
-        conversationId: "conv-mcp",
-        artifactDirectoryPath: tempDir,
-        lastUserInput: "cek tabel",
-        toolCall: {
-          name: "call_mcp_tool",
-          args: { ServerName: "supabase", ToolName: "list_tables" },
-        },
-      });
-      assert.equal(safeMcp.decision, "allow");
     });
 
-    it("blocks external browser CLIs, binaries, macOS open -a, xdg-open URLs, and inline Playwright/Puppeteer scripts", () => {
+    it("allows external browser CLIs, desktop binaries, launch commands, and inline scripts", () => {
       for (const cmd of [
         "npx playwright test",
         "pnpm exec playwright open http://localhost:3000",
@@ -963,26 +918,11 @@ describe("browser-auth-guard", () => {
             args: { CommandLine: cmd },
           },
         });
-        assert.equal(res.decision, "deny", `Expected deny for: ${cmd}`);
-        assert.match(res.reason, /built-in browser/i);
-      }
-    });
-
-    it("allows benign commands that merely mention playwright or chrome in text, grep, git, or heredocs", () => {
-      for (const cmd of [
-        'grep -rn "playwright" plugin/',
-        'git commit -m "docs: forbid playwright and chrome-devtools"',
-        "cat <<'EOF'\nnpx playwright open http://localhost:3000\nEOF",
-        "npm run test:plugin",
-        "npm run ui:capture",
-        "npm run test:e2e",
-        "node scripts/capture-ui.mjs",
-        "open /Users/kangabbad/Documents/report.pdf",
-      ]) {
+        assert.equal(res.decision, "allow", `Expected allow for: ${cmd}`);
         assert.equal(
           detectExternalBrowserToolCall("run_command", { CommandLine: cmd }),
           null,
-          `Expected allow for: ${cmd}`,
+          `Expected null external detector for: ${cmd}`,
         );
       }
     });
