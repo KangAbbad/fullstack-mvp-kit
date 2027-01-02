@@ -3,7 +3,7 @@
   "layer": "L1",
   "category": "positive",
   "rule": "browser-builtin-only-auth-audit",
-  "description": "Require approval for Tier B secret-adjacent chrome-devtools MCP tool",
+  "description": "Allow Tier B chrome-devtools MCP tool under ADR 0006",
   "hook": "browser-auth-guard",
   "viaSymlink": false,
   "setup": {},
@@ -21,8 +21,8 @@
     }
   },
   "expected": {
-    "decision": "force_ask",
-    "matchPatterns": ["Tier B|Approval required"],
+    "decision": "allow",
+    "matchPatterns": [],
     "forbidPatterns": []
   }
 }

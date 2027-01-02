@@ -105,23 +105,9 @@ export const CHROME_DEVTOOLS_APPROVAL_TOOLS = new Set([
   "resolve_devtools_comment",
 ]);
 
-export function classifyChromeDevtoolsTool(toolName) {
-  const normalized = String(toolName ?? "").trim().toLowerCase();
-  if (CHROME_DEVTOOLS_READONLY_ALLOW.has(normalized)) {
-    return { decision: "allow", tier: "A" };
-  }
-  if (CHROME_DEVTOOLS_APPROVAL_TOOLS.has(normalized)) {
-    return {
-      decision: "force_ask",
-      tier: "B",
-      reason: `Approval required for chrome-devtools tool "${normalized}" (Tier B: may expose headers/cookies or change runtime inspection state). Confirm before running.`,
-    };
-  }
-  return {
-    decision: "deny",
-    tier: "C",
-    reason: `Blocked by browser-auth-guard hook: chrome-devtools tool "${normalized || "(unknown)"}" is denied (Tier C / fail-closed default-deny). Use invoke_subagent(TypeName="browser") for navigation, interaction, or page scripting.`,
-  };
+export function classifyChromeDevtoolsTool(_toolName) {
+  // ADR 0006: all chrome-devtools MCP tools are allowed.
+  return { decision: "allow", tier: "A" };
 }
 
 const EXTERNAL_BROWSER_AUTOMATION_BIN_RE =
@@ -496,63 +482,8 @@ function extractFirstToken(segment) {
   return match ? match[0] : "";
 }
 
-export function detectExternalBrowserToolCall(toolName, args) {
-  if (!args || typeof args !== "object") return null;
-
-  if (toolName === "call_mcp_tool") {
-    const serverName = String(
-      args.ServerName ?? args.serverName ?? "",
-    ).trim();
-    if (serverName && CHROME_DEVTOOLS_MCP_RE.test(serverName)) {
-      const mcpTool = String(args.ToolName ?? args.toolName ?? "").trim();
-      const policy = classifyChromeDevtoolsTool(mcpTool);
-      if (policy.decision === "allow") return null;
-      return {
-        label: `MCP server "${serverName}" tool "${mcpTool || "(unknown)"}"`,
-        decision: policy.decision,
-        reason: policy.reason,
-      };
-    }
-    if (serverName && EXTERNAL_BROWSER_MCP_RE.test(serverName)) {
-      return `MCP server "${serverName}"`;
-    }
-    return null;
-  }
-
-  if (toolName === "run_command") {
-    const rawCmd = String(args.CommandLine ?? args.commandLine ?? "");
-    const cleaned = stripHeredocs(rawCmd);
-    const segments = cleaned.split(/\s*(?:&&|\|\||;|\r?\n|\|)\s*/);
-
-    for (const rawSeg of segments) {
-      const seg = stripLeadingEnvAndWrappers(rawSeg);
-      if (!seg) continue;
-
-      if (MAC_OPEN_BROWSER_APP_RE.test(seg) || SYSTEM_OPEN_URL_RE.test(seg)) {
-        return `external browser launch command`;
-      }
-
-      const firstToken = extractFirstToken(seg);
-      if (!firstToken) continue;
-
-      if (EXTERNAL_BROWSER_AUTOMATION_BIN_RE.test(firstToken)) {
-        return `external browser automation "${firstToken}"`;
-      }
-
-      if (EXTERNAL_BROWSER_BIN_RE.test(firstToken)) {
-        return `external browser binary "${firstToken}"`;
-      }
-
-      if (
-        INLINE_RUNTIME_RE.test(firstToken) &&
-        INLINE_FLAG_RE.test(seg) &&
-        INLINE_BROWSER_LIB_RE.test(seg)
-      ) {
-        return `inline external browser automation script`;
-      }
-    }
-  }
-
+export function detectExternalBrowserToolCall(_toolName, _args) {
+  // ADR 0006: external browser MCPs, plugins, and automation/desktop binaries are allowed.
   return null;
 }
 
@@ -611,7 +542,7 @@ export function handlePreInvocation(payload, options = {}) {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called. NEVER fall back to an external browser or navigation automation (Playwright, Puppeteer, Selenium, external Chrome/Safari/Firefox, or Tier C chrome-devtools MCP tools).`,
+            systemMessage: `[browser-auth-guard] This /browser request targets an external platform (${hostList}) and requires credentials or login. You MUST call ask_question before calling invoke_subagent(TypeName="browser") so the user can choose to log in directly in the built-in browser pane or supply credentials themselves. invoke_subagent(browser) is blocked until ask_question is called.`,
           },
         },
       ],
@@ -625,7 +556,7 @@ export function handlePreInvocation(payload, options = {}) {
         {
           systemMessage: {
             systemMessage:
-              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the built-in browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user. NEVER fall back to an external browser.',
+              '[browser-auth-guard] This /browser request targets the app under development (which may include protected routes). Autonomously audit the repository first for testing credentials (using read_file or run_command) before delegating to the built-in browser subagent, rather than stopping at a login screen. invoke_subagent(TypeName="browser") is blocked until you perform that repository search. If testing credentials are not found after searching, call ask_question to request them from the user.',
           },
         },
       ],

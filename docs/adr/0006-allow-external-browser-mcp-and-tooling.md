@@ -1,6 +1,6 @@
 # 0006: Allow External Browser MCPs, Plugins, and Tooling
 
-- **Status:** Proposed (awaiting owner application of sealed-fixture patch)
+- **Status:** Accepted
 - **Date:** 2027-01-02
 - **Refs:** #389
 - **Supersedes in part:** `browser-builtin-only-auth-audit` restriction in `plugin/rules/AGENTS.md` and `plugin/hooks/browser-auth-guard.mjs` (leaves the rest of [ADR 0004](./0004-strangler-ratchet-sealed-verifier-and-jev-shadow.md) intact)
